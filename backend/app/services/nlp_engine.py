@@ -14,11 +14,55 @@ def tokenize(text: str) -> list[str]:
     clean = re.sub(r'[^\w\s]', ' ', text.lower())
     return [w for w in clean.split() if len(w) > 1]
 
+_SLANG_REPLACEMENTS = (
+    (re.compile(r'\b(\d+)\s*tc\b'), r'\1 tin chi'),
+    (re.compile(r'\btc\b'), 'tin chi'),
+    (re.compile(r'\bhp\b'), 'hoc phi'),
+    (re.compile(r'\bdrl\b'), 'diem ren luyen'),
+    (re.compile(r'\b(?:pass|mk)\b'), 'mat khau'),
+    (re.compile(r'\bbn\b'), 'bao nhieu'),
+    (re.compile(r'\b(?:k|ko|kh|hok)\b'), 'khong'),
+    (re.compile(r'\bj\b'), 'gi'),
+    (re.compile(r'\bdl\b'), 'deadline'),
+    (re.compile(r'\b(?:dc|đc)\b'), 'duoc'),
+    (re.compile(r'\b(?:tach|fail)\s+mon\b|\bfail\b'), 'rot mon'),
+    (re.compile(r'\bmun\b'), 'muon'),
+    (re.compile(r'\btruog\b'), 'truong'),
+    (re.compile(r'\bhnay\b'), 'hom nay'),
+    (re.compile(r'\bksk\b'), 'kham suc khoe'),
+    (re.compile(r'\bdum\b'), 'gium'),
+    (re.compile(r'\bms\b'), 'moi'),
+    (re.compile(r'\bmay\s+h\b'), 'may gio'),
+    (re.compile(r'\b(\d+)\s*h\b'), r'\1 gio'),
+    (re.compile(r'\b(?:bt|btap)\b'), 'bai tap'),
+    (re.compile(r'\bdkhp\b'), 'dang ky hoc phan'),
+    (re.compile(r'\bctk\b'), 'chuong trinh khung'),
+    (re.compile(r'\btkb\b'), 'thoi khoa bieu'),
+    (re.compile(r'\bsv\b'), 'sinh vien'),
+    (re.compile(r'\bgv\b'), 'giang vien'),
+    (re.compile(r'\b(?:tbhk|dtb)\b'), 'diem trung binh'),
+    (re.compile(r'\be\b(?!\s*[-]?\s*learning)'), 'em'),
+    (re.compile(r'\bvs\b'), 'va'),
+    (re.compile(r'\bv\b(?=\s+(?:ad|oi|a)\b|\s*[?.!,]*$)'), 'vay'),
+    (re.compile(r'\bz\b(?=\s+(?:ad|oi|a)\b|\s*[?.!,]*$)'), 'vay'),
+    (re.compile(r'\b(diem|dong|nop|hoc|xong|dat|rot|het|co)\s+r\b'), r'\1 roi'),
+    (re.compile(r'\br\b(?=\s*[?.!,]*$)'), 'roi'),
+)
+
+
+def normalize_student_slang(text_norm: str) -> str:
+    """Chuẩn hóa viết tắt/teencode sinh viên trên chuỗi không dấu để phân loại intent & scope."""
+    res = text_norm
+    for pat, repl in _SLANG_REPLACEMENTS:
+        res = pat.sub(repl, res)
+    return " ".join(res.split())
+
+
 def classify_intent(query: str) -> tuple[str, float]:
     """
     Phân loại ý định của người dùng bằng đối sánh n-gram có trọng số chuyên sâu cho UTH.
     """
-    q_norm = remove_accents(query.lower())
+    q_norm = normalize_student_slang(remove_accents(query.lower()))
     
     intent_weights = {
         'ASSIGNMENTS': [
@@ -45,9 +89,11 @@ def classify_intent(query: str) -> tuple[str, float]:
         ],
         'BOT_CAPABILITIES': [
             ('lam duoc gi', 5.0), ('co the lam gi', 5.0), ('lam nhung gi', 5.0),
-            ('chuc nang', 4.5), ('giup duoc gi', 5.0), ('ho tro duoc gi', 5.0),
+            ('chuc nang cua ban', 5.0), ('chuc nang cua bot', 5.0),
+            ('giup duoc gi', 5.0), ('ho tro duoc gi', 5.0),
             ('ban la ai', 4.5), ('gioi thieu ban than', 4.5), ('gioi thieu ve bot', 4.5),
-            ('nang luc', 4.5), ('huong dan su dung', 4.5), ('tinh nang', 4.5), ('tro ly ao la gi', 4.5)
+            ('nang luc cua bot', 4.5), ('huong dan su dung bot', 4.5),
+            ('tinh nang cua ban', 5.0), ('tinh nang cua bot', 5.0), ('tro ly ao la gi', 4.5)
         ],
         'GPA': [
             ('diem gpa', 3.5), ('diem cpa', 3.5), ('gpa', 3.0), ('cpa', 3.0),
@@ -145,6 +191,18 @@ def classify_intent(query: str) -> tuple[str, float]:
             ('tong so tin chi nganh', 4.0), ('khung nganh', 4.0),
             ('mon the chat', 5.5), ('giao duc the chat', 5.5), ('the chat', 4.5),
             ('mon the duc', 4.5), ('fitness', 4.5), ('boi loi', 4.5)
+        ],
+        'PROJECT_SYSTEM': [
+            ('du an', 4.5), ('he thong', 3.5), ('tech stack', 5.5), ('cong nghe', 4.0),
+            ('kien truc', 4.5), ('phan quyen', 4.5), ('bao mat', 4.0), ('co so du lieu', 5.0),
+            ('database', 4.5), ('bang du lieu', 4.5), ('admin studio', 5.0), ('ai playground', 5.0),
+            ('tai khoan demo', 5.0), ('tai khoan mau', 5.0), ('10 dich vu', 5.0),
+            ('dich vu truc tuyen', 4.5), ('thong bao moi nhat', 5.0), ('su kien moi', 4.0),
+            ('cac khoa', 4.0), ('nhung khoa nao', 4.5), ('6 khoa', 5.0), ('mon tien quyet', 5.0),
+            ('5 khoan', 5.0), ('cong phu huynh', 4.5), ('parent portal', 5.0),
+            ('toi uu toc do', 4.5), ('hieu nang', 4.0), ('action card', 5.0),
+            ('tinh nang may bay', 5.0), ('may bay nhac', 5.0), ('sao luu', 4.0), ('backup', 4.0),
+            ('swagger', 4.5), ('trien khai', 4.0)
         ]
     }
 
@@ -239,68 +297,392 @@ def _get_item_nlp_cache(item: dict) -> dict:
     item['_nlp_cache'] = cached
     return cached
 
-def match_knowledge_items(query: str, knowledge_items: list[dict]) -> list[dict]:
-    """Tìm các mục tri thức phù hợp nhất với câu hỏi bằng TF-IDF Weighting & Content Token Matching."""
-    q_norm = remove_accents(query.lower()).strip()
-    q_tokens = set(tokenize(q_norm))
+PERSONAL_PLACEHOLDER_KB_MARKERS = (
+    'lich hoc trong tuan nay cua toi',
+    'tinh trang cong no hoc phi cua toi',
+    'xem diem gpa va ket qua hoc tap tich luy hien tai',
+)
+
+STRONG_GENERAL_PATTERNS = (
+    'cua truong', 'truong uth', 'tai uth', 'o uth', 'nha truong', 'truong co',
+    'truong hien', 'truong to chuc', 'truong dao tao', 'truong quy dinh', 'truong tinh',
+    'hoc phi truong', 'hoc phi uth', 'hoc phi dai tra', 'hoc phi clc',
+    'hoc phi chat luong cao', 'hoc phi chuong trinh', 'hoc phi toan khoa',
+    'hoc phi tron khoa', 'hoc phi trung binh', 'hoc phi cac nganh', 'hoc phi nganh',
+    'hoc phi 1 tin', 'hoc phi mot tin', '1 tin chi bao nhieu', 'mot tin chi bao nhieu',
+    'gia 1 tin chi', 'don gia tin chi', 'muc hoc phi', 'bieu phi', 'tang hoc phi',
+    'hoc phi tre han', 'tre han hoc phi', 'nop hoc phi tre', 'bao tri',
+    'dong tien roi', 'van con hien', 'ho so xin mien giam', 'ho so mien giam',
+    'chinh sach mien giam', 'rut hoc phan', 'xin thoi hoc', 'trang thanh toan',
+    '5 khoan hoc phi', 'cac khoan hoc phi khac cua truong', 'hoc phi khac gom',
+    'thang diem', 'cach tinh', 'cong thuc tinh', 'quy che', 'quy dinh',
+    'chinh sach', 'thu tuc', 'quy trinh', 'huong dan', 'may dot', 'bao nhieu dot',
+    'toi da bao nhieu', 'toi thieu bao nhieu', 'co tinh vao gpa',
+    'anh huong gi den gpa', 'anh huong den gpa', 'bat buoc khong', 'bi sao',
+    'xu ly nhu the nao', 'xu ly ra sao', 'phai lam sao', 'lms bi loi',
+    'quen mat khau', 'elearning la gi', 'tinh nang gi', 'khung gio',
+    'ca hoc cua truong', 'cac ca hoc', 'lich nghi le', 'trung lich hoc',
+    'cam thi', 'phuc khao', 'canh cao hoc vu', 'bao luu', 'chuyen truong',
+    'chuyen nganh dao tao', 'hoc vuot', 'chuan dau ra', 'le tot nghiep',
+    'bang tot nghiep', 'tot nghiep tam thoi', 'khoa luan', 'giay gioi thieu',
+    'giay xac nhan', 'kham suc khoe', 'doi noi', 'hoan tien', 'dong trung',
+    'ben ngoai', 'ngoai truong', 'mon the chat', 'giao duc the chat',
+    'quan su', 'hien mau', 'doi anh', 'mat the', 'dong phuc', 'thu vien',
+    'gui xe', 'ky tuc xa', 'clb', 'fanpage', 'tuyen sinh', 'diem chuan',
+    'xet tuyen', 'thac si', 'van bang 2', 'hoc tiep nganh khac', 'hieu truong',
+    'thanh lap', 'co so 1', 'co so 2', 'co so 3', 'dia chi', 'cac khoa',
+    '6 khoa', 'nhung khoa nao', 'cac nganh', 'nhung nganh nao', 'nganh hot',
+    'he dao tao', 'he ky su', 'mon tien quyet', 'bat buoc hay tu chon',
+    'share bai viet', 'diem ren luyen la gi', 'xem danh sach hoc bong',
+    'cong bo hoc bong', 'trang thong tin hoc bong', 'vay von', 'ha xuong',
+    'hoc ky doanh nghiep', 'thuc tap', 'du an', 'tech stack', 'kien truc',
+    'phan quyen', 'co so du lieu', 'database', 'admin studio', 'ai playground',
+    'tai khoan demo', 'tai khoan mau', '10 dich vu', 'thong bao moi nhat',
+    'parent portal', 'cong phu huynh', 'toi uu toc do', 'action card',
+    'tinh nang may bay', 'sao luu', 'backup', 'swagger', 'trien khai',
+    'chua co diem', 'hoc lai thi diem', 'dieu kien xet tot nghiep',
+    'dieu kien tot nghiep cua truong', 'sinh vien can tich luy bao nhieu',
+    'so tai khoan nop hoc phi cua truong', 'stk truong', 'so tai khoan truong',
+    'ngan hang nao', 'nop hoc phi o dau', 'han nop hoc phi', 'han nop bhyt',
+    'bao hiem y te nop tien khi nao', 'nop bhyt khi nao',
+    'huong dan dang ky hoc phan', 'hoc luc xuat sac thi gpa bao nhieu',
+    'hoc luc gioi thi gpa bao nhieu', 'hoc luc kha thi gpa bao nhieu',
+    'thoi khoa bieu chung', 'gio vao hoc', 'may gio vao hoc',
+    'ca 1', 'ca 2', 'ca 3', 'ca 4', 'dong trung', 'hoan tien',
+    'duoi hoc', 'bi cam thi', 'khong dong hoc phi',
+)
+
+_POLITE_PREFIX_RE = re.compile(
+    r'^(?:(?:xin\s+)?chao(?:\s+(?:ban|bot|ad|admin|tro\s+ly))?\s*[,.!]?\s*)?'
+    r'(?:(?:ad|bot|ban|tro\s+ly)\s*(?:oi)?\s*[,.!]?\s*)?'
+    r'(?:cho\s+(?:em|toi|minh|phu\s+huynh)\s+(?:xin\s+)?hoi|'
+    r'(?:em|toi|minh)\s+(?:muon|xin|can)\s+hoi|'
+    r'(?:em|toi|minh)\s+hoi|xin\s+hoi|cho\s+hoi)\s*(?:ve\s+|la\s+)?'
+)
+
+_EXPLICIT_PERSONAL_TONED_RE = re.compile(
+    r'\b(tôi|em|mình|con|cháu)\b\s+'
+    r'(?:hiện\s+tại\s+|hiện\s+đang\s+|đang\s+theo\s+|đang\s+|kỳ\s+này\s+|tuần\s+này\s+|hôm\s+nay\s+|sắp\s+đủ\s+|sắp\s+|cần\s+thêm\s+|có\s+bị\s+|có\s+được\s+|có\s+|đã\s+|chưa\s+|còn\s+|bị\s+|được\s+|cần\s+|phải\s+|sẽ\s+|muốn\s+)?'
+    r'(nợ|nợ\s+gì|đóng|nộp|phải\s+đóng|cần\s+đóng|cần\s+nộp|miễn\s+giảm|giảm\s+học\s+phí|học\s+bổng|đạt|đạt\s+loại|rớt|trượt|thiếu|tích\s+lũy|đăng\s+ký|'
+    r'có\s+học|học\s+gì|học\s+môn|học\s+những\s+môn|học\s+phòng|học\s+ở|học\s+lớp|học\s+ngành|học\s+khoa|học\s+chuyên\s+ngành|học\s+hệ|theo\s+học|thuộc\s+khóa|'
+    r'xếp\s+loại|đủ\s+tín\s+chỉ|vướng\s+môn|có\s+lịch|có\s+bài\s+tập|có\s+môn|có\s+được|đủ\s+điều\s+kiện|được\s+mấy|mấy\s+điểm|'
+    r'bao\s+nhiêu\s+điểm|bao\s+nhiêu\s+tín|quê\s+ở|sinh\s+ngày|sinh\s+năm|ở\s+lớp|nộp\s+bài)\b'
+)
+
+_EXPLICIT_PERSONAL_UNACCENTED_RE = re.compile(
+    r'\b(toi(?!\s+(?:thieu|da|uu|ngay|han|truong|may)\b)|em|minh|con|chau)\b\s+'
+    r'(?:hien\s+tai\s+|hien\s+dang\s+|dang\s+theo\s+|dang\s+|ky\s+nay\s+|tuan\s+nay\s+|hom\s+nay\s+|sap\s+du\s+|sap\s+|can\s+them\s+|co\s+bi\s+|co\s+duoc\s+|co\s+|da\s+|chua\s+|con\s+|bi\s+|duoc\s+|can\s+|phai\s+|se\s+|muon\s+)?'
+    r'(no|no\s+gi|dong|nop|phai\s+dong|can\s+dong|can\s+nop|mien\s+giam|giam\s+hoc\s+phi|hoc\s+bong|dat|dat\s+loai|rot|truot|thieu|tich\s+luy|dang\s+ky|'
+    r'co\s+hoc|hoc\s+gi|hoc\s+mon|hoc\s+nhung\s+mon|hoc\s+phong|hoc\s+o|hoc\s+lop|hoc\s+nganh|hoc\s+khoa|hoc\s+chuyen\s+nganh|hoc\s+he|theo\s+hoc|thuoc\s+khoa|'
+    r'xep\s+loai|du\s+tin\s+chi|vuong\s+mon|co\s+lich|co\s+bai\s+tap|co\s+mon|co\s+duoc|du\s+dieu\s+kien|duoc\s+may|may\s+diem|'
+    r'bao\s+nhieu\s+diem|bao\s+nhieu\s+tin|que\s+o|sinh\s+ngay|sinh\s+nam|o\s+lop|nop\s+bai)\b'
+)
+
+_DAY_SCHEDULE_RE = re.compile(r'\b(?:thu\s+[2-7]|t[2-7])\b.*\b(?:hoc|lich|mon|phong)\b')
+
+
+def _has_vietnamese_diacritics(text: str) -> bool:
+    return remove_accents(text) != text
+
+
+def is_placeholder_personal_kb(item: dict) -> bool:
+    """Kiểm tra xem mục KB có phải mẫu placeholder câu hỏi cá nhân chung chung hay không."""
+    q_norm = remove_accents((item.get('question') or '').lower()).strip()
+    return any(marker in q_norm for marker in PERSONAL_PLACEHOLDER_KB_MARKERS)
+
+
+def strip_polite_prefix(q_norm: str) -> str:
+    """Loại bỏ cụm mở đầu xưng hô lịch sự để lấy phần nội dung thực của câu hỏi."""
+    core = _POLITE_PREFIX_RE.sub('', q_norm).strip()
+    return core if core else q_norm
+
+
+def classify_query_scope(
+    query: str,
+    intent: Optional[str] = None,
+    history: Optional[list] = None
+) -> tuple[str, str]:
+    """
+    Phân tách dứt khoát phạm vi câu hỏi:
+    - 'PERSONAL': Truy xuất dữ liệu cá nhân của chính sinh viên/con em đang đăng nhập.
+    - 'GENERAL': Thông tin chung, học phí/quy chế/đào tạo của Trường UTH hoặc dự án.
+    """
+    raw_lower = " ".join((query or "").lower().split())
+    q_norm = normalize_student_slang(remove_accents(raw_lower))
+    if not q_norm:
+        return "GENERAL", "empty"
+
+    core = strip_polite_prefix(q_norm)
+    if intent is None:
+        intent, _ = classify_intent(query)
+
+    # 0. Câu siêu ngắn mơ hồ cần Smart Disambiguation khi SV đăng nhập
+    if q_norm.strip(' ?!.,') in (
+        'han nop', 'han', 'khi nao nop', 'han chot', 'thoi han', 'nop khi nao', 'deadline', 'nop'
+    ):
+        return "PERSONAL", "ambiguous_disambiguation"
+
+    # 1. Năng lực bot và mô phỏng điểm cá nhân
+    if intent in ('BOT_CAPABILITIES', 'WHAT_IF_SIMULATION'):
+        return "PERSONAL", "bot_or_whatif"
+
+    # 1.5 Câu hỏi về Cổng Phụ huynh / Dự án luôn thuộc GENERAL
+    if any(p in q_norm for p in ('cong phu huynh', 'parent portal', 'admin studio', 'ai playground', 'tech stack')):
+        return "GENERAL", "project_portal_general"
+
+    # 2. Tín hiệu GENERAL mạnh
+    has_strong_general = any(pat in core or pat in q_norm for pat in STRONG_GENERAL_PATTERNS)
+
+    # 3. Tín hiệu PERSONAL tường minh (phân biệt chính xác 'tôi' / 'của tôi' có dấu vs 'tối' / 'cửa tới')
+    raw_has_diacritics = _has_vietnamese_diacritics(raw_lower)
+    if raw_has_diacritics:
+        toned_personal_phrases = (
+            'của tôi', 'của em', 'của mình', 'của con', 'con tôi', 'con em',
+            'của cháu', 'của bản thân', 'thông tin cá nhân', 'hồ sơ cá nhân',
+            'lý lịch cá nhân', 'hồ sơ của tôi', 'điểm của tôi', 'học phí của tôi',
+            'lịch học của tôi', 'công nợ của tôi', 'lớp của tôi', 'ngành của tôi',
+            'khoa của tôi', 'chuyên ngành của tôi', 'email của tôi', 'sđt của tôi',
+            'số điện thoại của tôi', 'mssv của tôi', 'quê tôi', 'học bổng của tôi',
+            'học phí kỳ này của em', 'học phí kỳ này của tôi', 'điểm rèn luyện em',
+            'điểm rèn luyện của em', 'điểm rèn luyện của tôi', 'của e ', 'e học ', 'học kỳ này của em'
+        )
+        has_phrase_personal = any(p in raw_lower for p in toned_personal_phrases)
+    else:
+        explicit_personal_phrases = (
+            'cua toi', 'cua em', 'cua minh', 'cua con', 'con toi', 'con em',
+            'cua chau', 'cua ban than', 'thong tin ca nhan', 'ho so ca nhan',
+            'ly lich ca nhan', 'ho so cua toi', 'diem cua toi', 'hoc phi cua toi',
+            'lich hoc cua toi', 'cong no cua toi', 'lop cua toi', 'nganh cua toi',
+            'khoa cua toi', 'chuyen nganh cua toi', 'email cua toi', 'sdt cua toi',
+            'so dien thoai cua toi', 'mssv cua toi', 'que toi', 'hoc bong cua toi',
+            'hoc phi ky nay cua em', 'hoc phi ky nay cua toi', 'diem ren luyen em',
+            'diem ren luyen cua em', 'diem ren luyen cua toi'
+        )
+        has_phrase_personal = any(p in core or p in q_norm for p in explicit_personal_phrases)
+
+    has_toned_personal = (
+        bool(_EXPLICIT_PERSONAL_TONED_RE.search(raw_lower))
+        if raw_has_diacritics
+        else bool(_EXPLICIT_PERSONAL_UNACCENTED_RE.search(core))
+    )
+    if raw_has_diacritics and not has_toned_personal:
+        has_toned_personal = bool(_EXPLICIT_PERSONAL_UNACCENTED_RE.search(core))
+
+    has_explicit_personal = (
+        has_phrase_personal
+        or has_toned_personal
+        or bool(_DAY_SCHEDULE_RE.search(core))
+    )
+
+    if has_explicit_personal:
+        is_curated_general_scenario = (
+            (('sap ra truong' in q_norm or 'sap tot nghiep' in q_norm or 'nam cuoi' in q_norm) and 'hoc bong' in q_norm)
+            or (('bhyt' in q_norm or 'bao hiem y te' in q_norm) and any(k in q_norm for k in ('ben ngoai', 'ngoai truong', 'o ngoai', 'dong trung', 'hoan tien')))
+            or ('kham suc khoe' in q_norm and any(k in q_norm for k in ('khong di', 'co bi sao', 'vang mat', 'bo kham')))
+            or ('tot nghiep tam thoi' in q_norm and any(k in q_norm for k in ('khong len truong', 'o xa', 'cach nao khac')))
+            or any(k in q_norm for k in ('hoc tiep nganh khac', 'nganh thu hai', 'van bang 2', 'thac si', 'sau dai hoc'))
+            or any(k in q_norm for k in ('giay gioi thieu', 'xin giay', 'dong tien roi', 'van con hien', 'bao tri', 'ho so xin mien giam', 'ho so mien giam', 'chinh sach mien giam', 'bao luu', 'quen mat khau'))
+            or ('dang ky' in q_norm and 'nhu the nao' in q_norm and not any(k in core for k in ('cua toi', 'cua em', 'da dang ky')))
+            or ('hoc phi' in q_norm and any(k in q_norm for k in ('cua truong', 'truong uth', '1 tin chi', 'mot tin chi', 'toan khoa', 'dai tra', 'chat luong cao', 'clc')))
+            or ('chuyen' in q_norm and any(k in q_norm for k in ('dai tra', 'xuong', 'truong khac')))
+        )
+        is_hybrid_personal = ('hoc phi' in q_norm and any(k in q_norm for k in ('con no', 'em no', 'toi no', 'em dong chua', 'toi dong chua')))
+        if is_curated_general_scenario and not is_hybrid_personal:
+            return "GENERAL", "curated_general_scenario"
+        return "PERSONAL", "explicit_personal"
+
+    is_personal_assignment_deadline = any(k in q_norm for k in ('khi nao het han', 'han chot', 'bai lab', 'can nop', 'chua nop'))
+    if (has_strong_general or intent in (
+        'PROJECT_SYSTEM', 'CAMPUS', 'ADMISSION', 'LIBRARY',
+        'PARKING', 'CLUBS_COMMUNITY', 'LINKS_PORTAL', 'PROCEDURES'
+    )) and not is_personal_assignment_deadline:
+        return "GENERAL", "strong_general"
+
+    # 4. Tín hiệu PERSONAL ngầm định khi không có dấu hiệu GENERAL
+    is_other_fees_general = ('hoc phi khac' in q_norm) and any(k in q_norm for k in ('gom', 'cua truong', '5 khoan', 'nhung khoan nao'))
+    is_schedule_general = ('lich hoc' in q_norm) and any(k in q_norm for k in ('cua truong', 'trung lich', 'quan su', 'nghi le'))
+    is_retake_rule = any(k in q_norm for k in ('hoc lai', 'xoa diem', 'thay the diem')) and not any(k in q_norm for k in ('mon nao', 'phai dang ky hoc lai'))
+
+    implicit_personal_phrases = (
+        'con no', 'no gi khong', 'con no gi khong', 'co no gi khong', 'xem no gi',
+        'no bao nhieu', 'tinh trang cong no', 'cong no hien tai',
+        'da dong hoc phi chua', 'da dong tien chua', 'tien can nop', 'so tien can nop',
+        'tien can dong', 'so tien phai dong', 'so tien phai dong con lai', 'hoc phi ky nay', 'tien hoc ky nay',
+        'bai tap', 'bai lab', 'han chot', 'deadline', 'han nop bai', 'can nop bai', 'bai nao', 'nop gap',
+        'som nhat', 'gap nhat', 'da nop bai', 'chua nop', 'tieu luan', 'diem bai tap',
+        'nop bai o dau', 'nop o dau', 'cai nao can nop', 'con may ngay', 'het han nop bai', 'sap het han',
+        'khi nao het han',
+        'diem hien tai', 'gpa hien tai', 'cpa hien tai', 'ket qua hoc tap',
+        'xem bang diem', 'bang diem chi tiet', 'diem tung mon', 'ket qua cac mon',
+        'co rot mon', 'mon rot', 'rot mon', 'mon chua dat', 'chua dat', 'no mon',
+        'truot mon', 'mon da dat', 'dat nhung mon', 'diem mon', 'xep loai hien tai',
+        'diem ren luyen em', 'diem ren luyen cua', 'hoc lai mon nao', 'dang ky hoc lai',
+        'lich hoc tuan nay', 'tkb tuan nay', 'hom nay hoc gi', 'hom nay co hoc', 'tuan nay hoc gi',
+        'ngay mai co hoc', 'ngay mai hoc', 'mai co hoc', 'tuan nay toi hoc', 'tuan nay em hoc',
+        'lich tuan nay', 'mon da dang ky', 'da dang ky nhung mon', 'dang ky nhung mon nao',
+        'da dang ky hoc ky', 'mon ky toi', 'mon sap toi', 'ky sau hoc gi', 'ky sau em hoc',
+        'thoi khoa bieu',
+        'tien do hoc', 'tien do tot nghiep', 'con thieu bao nhieu tin', 'tich luy duoc bao nhieu',
+        'xem chuong trinh khung nganh nay',
+        'que quan', 'noi sinh', 'ngay sinh', 'khen thuong', 'ngoai khoa'
+    )
+    if any(p in core or p in q_norm for p in implicit_personal_phrases):
+        return "PERSONAL", "implicit_personal"
+
+    if ('diem f' in q_norm and not is_retake_rule):
+        return "PERSONAL", "implicit_personal_f"
+
+    if ('hoc phi khac' in q_norm and not is_other_fees_general) or ('lich hoc' in q_norm and not is_schedule_general):
+        return "PERSONAL", "implicit_personal_topic"
+
+    # 5. Follow-up ngắn từ lịch sử hội thoại
+    if history:
+        _, active_topic, is_followup = resolve_conversation_intent(query, history)
+        if is_followup and active_topic in ('ASSIGNMENTS', 'SCHEDULE', 'TUITION', 'GPA'):
+            return "PERSONAL", "followup_personal"
+
+    return "GENERAL", "default_general"
+
+
+GENERIC_LOW_WEIGHT_TOKENS = VIETNAMESE_STOP_WORDS | {
+    'truong', 'hoc', 'sinh', 'vien', 'uth', 'nam', 'ky', 'mon',
+    'lam', 'sao', 'phai', 'bi', 'khi', 'nao', 'nhieu', 'may', 'gio', 'chung',
+    'quy', 'dinh', 'dieu', 'kien', 'thu', 'tuc', 'he', 'dao', 'tao', 'cach',
+    'tinh', 'muc', 'xet', 'hien', 'nay', 'gom', 'gi', 'duoc', 'khong', 'can'
+}
+
+
+def _score_kb_item(q_norm: str, q_clean: str, q_tokens: set, item: dict) -> tuple[float, int, int]:
+    """Chấm điểm mức độ khớp ngữ nghĩa giữa câu hỏi và mục KB theo Content-Token F1 + Keyword Coverage."""
+    item_q = item.get('question', '').strip()
+    item_q_norm = remove_accents(item_q.lower()).strip()
+    item_q_clean = re.sub(r'[^\w\s]', ' ', item_q_norm).strip()
+
+    score = 0.0
+    if q_clean and q_clean == item_q_clean:
+        return 100.0, 99, 99
+    if len(q_clean) >= 12 and (q_clean in item_q_clean or item_q_clean in q_clean):
+        score += 18.0
+
+    # 1. Word-boundary keyword matching (có giới hạn trần để tránh keyword spam lấn át nội dung)
+    keywords = item.get('keywords', [])
+    if isinstance(keywords, str):
+        keywords = [k.strip() for k in keywords.split(',') if k.strip()]
+
+    matched_kw_count = 0
+    kw_score_total = 0.0
+    for kw in keywords:
+        kw_norm = remove_accents(kw.lower()).strip()
+        if not kw_norm:
+            continue
+        if re.search(r'(?<!\w)' + re.escape(kw_norm) + r'(?!\w)', q_norm):
+            matched_kw_count += 1
+            kw_len = len(kw_norm.split())
+            kw_score_total += kw_len * 3.0 + (2.5 if kw_len >= 2 else 0.0)
+    score += min(kw_score_total, 15.0)
+
+    # 2. Content-Token F1 + Overlap
+    item_tokens = set(tokenize(item_q_clean))
+    q_content = {t for t in q_tokens if t not in GENERIC_LOW_WEIGHT_TOKENS}
+    item_content = {t for t in item_tokens if t not in GENERIC_LOW_WEIGHT_TOKENS}
+    content_overlap = q_content.intersection(item_content)
+    generic_overlap = q_tokens.intersection(item_tokens) - content_overlap
+
+    if q_content and item_content:
+        f1_content = (2.0 * len(content_overlap)) / (len(q_content) + len(item_content))
+        score += f1_content * 24.0
+    score += len(content_overlap) * 4.0 + len(generic_overlap) * 0.15
+
+    # 3. Chống nhầm chủ đề đối nghịch rõ rệt
+    if any(k in q_norm for k in ('tieng anh', 'ielts', 'toeic', 'vstep')) and 'tin hoc' in item_q_norm and 'tieng anh' not in item_q_norm:
+        score -= 14.0
+    if any(k in q_norm for k in ('tin hoc', 'mos', 'ic3')) and 'tieng anh' in item_q_norm and 'tin hoc' not in item_q_norm:
+        score -= 14.0
+    if 'thu vien' in q_norm and any(k in q_norm for k in ('gio', 'mo cua', 'dong cua')) and 'hkdn' in item_q_norm:
+        score -= 14.0
+    if 'elearning' in q_norm and any(k in q_norm for k in ('la gi', 'dung de lam gi', 'tinh nang')) and 'email' in item_q_norm:
+        score -= 14.0
+    if 'hoc phi' in q_norm and any(k in q_norm for k in ('so tai khoan', 'stk', 'ngan hang')) and 'rut hoc phan' in item_q_norm:
+        score -= 14.0
+    if 'thang diem' in q_norm and 'hoc vuot' in item_q_norm:
+        score -= 14.0
+    if any(k in q_norm for k in ('elearning', 'e learning', 'lms')):
+        if any(k in item_q_norm for k in ('elearning', 'e learning', 'lms')):
+            score += 12.0
+        else:
+            score -= 10.0
+    if any(k in q_norm for k in ('do an', 'tot nghiep')) and not any(k in q_norm for k in ('hkdn', 'hoc ky doanh nghiep')):
+        if 'hoc ky doanh nghiep' in item_q_norm and 'tot nghiep' not in item_q_norm and 'do an' not in item_q_norm:
+            score -= 8.0
+    if 'bo sung' in item_q_norm and 'bo sung' not in q_norm:
+        score -= 10.0
+    if 'thu vien' in q_norm and 'thu vien' not in item_q_norm:
+        score -= 12.0
+    if 'thu vien' in q_norm and any(k in q_norm for k in ('gio', 'mo cua', 'dong cua')) and 'gio mo cua thu vien' in item_q_norm:
+        score += 14.0
+    if any(k in q_norm for k in ('gui xe', 'giu xe', 've xe', 'bai xe')):
+        if any(k in item_q_norm for k in ('gui xe', 'giu xe', 've xe', 'bai xe')):
+            score += 12.0
+        else:
+            score -= 12.0
+    if any(k in q_norm for k in ('loai kha', 'loai gioi', 'loai xuat sac', 'he 4', 'he 10', 'diem chu')) and not any(k in q_norm for k in ('ren luyen', 'drl')):
+        if 'diem ren luyen' in item_q_norm:
+            score -= 12.0
+    if any(k in q_norm for k in ('nhung nganh', 'cac nganh', 'nganh hoc', 'nganh dao tao')) and 'diem chuan' not in q_norm:
+        if 'diem chuan' in item_q_norm:
+            score -= 10.0
+
+    return round(score, 2), matched_kw_count, len(content_overlap) + len(generic_overlap)
+
+
+def match_knowledge_items(
+    query: str,
+    knowledge_items: list[dict],
+    exclude_personal_placeholders: bool = True
+) -> list[dict]:
+    """Tìm các mục tri thức phù hợp nhất với câu hỏi bằng Content-Token F1 & Word-Boundary Keyword Matching."""
+    q_norm = normalize_student_slang(remove_accents(query.lower()).strip())
+    q_clean = re.sub(r'[^\w\s]', ' ', q_norm).strip()
+    q_tokens = set(tokenize(q_clean))
     matches = []
 
     for item in knowledge_items:
-        score = 0.0
-        item_q = item.get('question', '').strip()
-        item_q_norm = remove_accents(item_q.lower()).strip()
-        
-        # 1. Khớp hoàn toàn hoặc chuỗi con câu hỏi
-        if q_norm == item_q_norm:
-            score += 20.0
-        elif len(q_norm) >= 10 and (q_norm in item_q_norm or item_q_norm in q_norm):
-            score += 10.0
-
-        # 2. Khớp từ khóa cốt lõi (Trọng số cao theo độ dài cụm từ)
-        keywords = item.get('keywords', [])
-        if isinstance(keywords, str):
-            keywords = [k.strip() for k in keywords.split(',') if k.strip()]
-
-        for kw in keywords:
-            kw_norm = remove_accents(kw.lower()).strip()
-            if kw_norm and kw_norm in q_norm:
-                kw_len = len(kw_norm.split())
-                score += kw_len * 3.5
-
-        # 3. Khớp tập từ vựng (Phân biệt stop words vs content words)
-        item_tokens = set(tokenize(item_q_norm))
-        overlap_tokens = q_tokens.intersection(item_tokens)
-        for tok in overlap_tokens:
-            if tok in VIETNAMESE_STOP_WORDS:
-                score += 0.2  # Stop word giảm trọng số tối thiểu
-            else:
-                score += 2.5  # Content word tăng trọng số cao
-
-        if score > 0:
+        if exclude_personal_placeholders and is_placeholder_personal_kb(item):
+            continue
+        score, _, _ = _score_kb_item(q_norm, q_clean, q_tokens, item)
+        if score >= 5.5:
             matches.append({
                 'item': item,
-                'relevance_score': round(score, 2)
+                'relevance_score': score
             })
 
-    # Ngưỡng tin cậy tối thiểu: 4.5
-    MIN_CONFIDENCE_THRESHOLD = 4.5
-    valid_matches = [m for m in matches if m['relevance_score'] >= MIN_CONFIDENCE_THRESHOLD]
-    valid_matches.sort(key=lambda x: x['relevance_score'], reverse=True)
-    return [m['item'] for m in valid_matches[:3]]
+    matches.sort(key=lambda x: x['relevance_score'], reverse=True)
+    return [m['item'] for m in matches[:3]]
 
-def find_fast_instant_answer(query: str, knowledge_items: list[dict]) -> Optional[dict]:
+def _clean_kb_answer(text: str) -> str:
+    """Loại bỏ các dòng markdown tiêu đề rỗng (vd: ###) ở cuối nội dung tri thức."""
+    return re.sub(r'(?:\r?\n\s*#{1,6}\s*)+$', '', text or '').strip()
+
+
+def find_fast_instant_answer(
+    query: str,
+    knowledge_items: list[dict],
+    is_personal_context: bool = False,
+    history: Optional[list] = None
+) -> Optional[dict]:
     """
     Tối ưu hóa tốc độ phản hồi cực nhanh (Fast Instant Cache < 10ms).
-    Đối soát trực tiếp các câu hỏi thường gặp (FAQ) chính thức của UTH bằng thuật toán
-    tính điểm đa tiêu chí (Exact Match > N-gram Keyword Length > Token Overlap).
+    Đối soát trực tiếp các câu hỏi thường gặp (FAQ) chính thức của UTH bằng Content-Token F1.
+    Tuyệt đối bỏ qua khi phát hiện câu hỏi liên quan đến dữ liệu cá nhân của sinh viên/phụ huynh.
     """
-    q_norm = remove_accents(query.lower()).strip()
+    q_norm = normalize_student_slang(remove_accents(query.lower()).strip())
     q_clean = re.sub(r'[^\w\s]', ' ', q_norm).strip()
-    
-    # Không dùng fast cache nếu người dùng đang hỏi dữ liệu cá nhân
-    personal_indicators = ['cua toi', 'cua em', 'cua con', 'diem cua', 'hoc phi cua', 'lich hoc cua', 'no hoc phi']
-    if any(k in q_norm for k in personal_indicators):
-        return None
+
+    # Nếu đang ở ngữ cảnh cá nhân và bộ phân loại xác định đây là câu hỏi PERSONAL -> bỏ qua Fast Cache
+    if is_personal_context:
+        scope, _ = classify_query_scope(query, history=history)
+        if scope == "PERSONAL":
+            return None
 
     q_tokens = set(tokenize(q_clean))
     if not q_tokens:
@@ -310,54 +692,28 @@ def find_fast_instant_answer(query: str, knowledge_items: list[dict]) -> Optiona
     best_score = 0.0
 
     for item in knowledge_items:
-        item_q = item.get('question', '').strip()
-        item_q_norm = remove_accents(item_q.lower()).strip()
-        item_q_clean = re.sub(r'[^\w\s]', ' ', item_q_norm).strip()
-        
-        # 1. Khớp chính xác hoàn toàn câu hỏi (sau khi bỏ dấu và ký tự đặc biệt)
-        if q_clean == item_q_clean:
+        if is_placeholder_personal_kb(item):
+            continue
+        score, matched_kw_count, overlap = _score_kb_item(q_norm, q_clean, q_tokens, item)
+        if score >= 99.0:
             return {
-                "reply": item["answer"],
+                "reply": _clean_kb_answer(item["answer"]),
                 "intent": item.get("category", "FAQ"),
                 "confidence": 0.99,
                 "engine": "UTH Fast In-Memory Cache (<10ms)",
-                "citation": {"title": item.get("category", "Thông tin"), "question": item_q}
+                "citation": {"title": item.get("category", "Thông tin"), "question": item.get("question", "")}
             }
 
-        score = 0.0
-        # Khớp chuỗi con câu hỏi
-        if len(q_clean) >= 12 and (q_clean in item_q_clean or item_q_clean in q_clean):
-            score += 15.0
-
-        # Khớp từ khóa (Trọng số lũy tiến theo độ dài từ khóa, ưu tiên cụm từ chuyên biệt)
-        matched_kw_count = 0
-        keywords = item.get('keywords', [])
-        if isinstance(keywords, str):
-            keywords = [k.strip() for k in keywords.split(',') if k.strip()]
-
-        for kw in keywords:
-            kw_norm = remove_accents(kw.lower()).strip()
-            if kw_norm and kw_norm in q_norm:
-                matched_kw_count += 1
-                kw_len = len(kw_norm.split())
-                score += kw_len * 3.0  # Cụm từ dài như "đợt xét tốt nghiệp" được +9 điểm
-
-        # Khớp tập từ vựng (Token overlap)
-        item_tokens = set(tokenize(item_q_clean))
-        overlap = len(q_tokens.intersection(item_tokens))
-        score += overlap * 1.5
-
-        # Chỉ xét ứng viên có sự liên quan cao rõ rệt
-        if (matched_kw_count >= 2 or (overlap >= 3 and matched_kw_count >= 1)) and score > best_score:
+        if (matched_kw_count >= 2 or (overlap >= 2 and matched_kw_count >= 1) or score >= 18.0) and score > best_score:
             best_score = score
             best_item = item
 
     # Ngưỡng tin cậy chấp nhận Fast Answer
-    if best_item and best_score >= 12.0:
+    if best_item and best_score >= 12.5:
         return {
-            "reply": best_item["answer"],
+            "reply": _clean_kb_answer(best_item["answer"]),
             "intent": best_item.get("category", "FAQ"),
-            "confidence": min(0.98, round(0.85 + (best_score * 0.005), 2)),
+            "confidence": min(0.98, round(0.85 + (best_score * 0.004), 2)),
             "engine": "UTH Fast In-Memory Cache (<10ms)",
             "citation": {"title": best_item.get("category", "Thông tin"), "question": best_item.get("question", "")}
         }
@@ -368,13 +724,26 @@ def build_personalized_system_prompt(
     role: str,
     query: str,
     student_ctx: Optional[Any] = None,
-    live_student_data: Optional[Dict[str, Any]] = None
+    live_student_data: Optional[Dict[str, Any]] = None,
+    matched_kb: Optional[List[Dict[str, Any]]] = None,
+    query_scope: str = "PERSONAL"
 ) -> str:
     """
     Huấn luyện và cấu trúc System Instruction cá nhân hóa cho Gemini AI / OpenAI.
     Ưu tiên cao nhất: Trả lời ngắn gọn, trực diện, đúng trọng tâm câu hỏi, không dài dòng.
     """
     rag_context = get_training_context_for_query(query, max_items=2)
+    if matched_kb:
+        kb_snippets = []
+        for item in matched_kb[:2]:
+            if is_placeholder_personal_kb(item):
+                continue
+            q_txt = (item.get("question") or "").strip()
+            a_txt = _clean_kb_answer(item.get("answer") or "")
+            if a_txt:
+                kb_snippets.append(f"[{item.get('category', 'Tri thức UTH')}] {q_txt}\n{a_txt}")
+        if kb_snippets:
+            rag_context = (rag_context + "\n\n" if rag_context else "") + "\n\n".join(kb_snippets)
 
     base_persona = (
         "Bạn là UTH AI Assistant — Trợ lý ảo thông minh Trường Đại học Giao thông Vận tải TP.HCM (UTH).\n\n"
@@ -396,13 +765,21 @@ def build_personalized_system_prompt(
         )
 
     elif role == "student":
+        if query_scope == "GENERAL":
+            return base_persona + (
+                "\n[PHẠM VI CÂU HỎI: THÔNG TIN CHUNG / QUY CHẾ TRƯỜNG UTH]\n"
+                "- Người dùng đang hỏi quy định hoặc thông tin CHUNG của Trường ĐH Giao thông Vận tải TP.HCM.\n"
+                "- TUYỆT ĐỐI chỉ trả lời theo quy chế/thông tin chung của trường từ mục TRI THỨC UTH, "
+                "KHÔNG tự ý nêu điểm số, công nợ học phí hay lịch học cá nhân của sinh viên."
+            )
+
         student_name = (getattr(student_ctx, "name", None) or "bạn") if student_ctx else "bạn"
         mssv = (getattr(student_ctx, "mssv", None) or "") if student_ctx else ""
         cohort = (getattr(student_ctx, "cohort", None) or "2023") if student_ctx else "2023"
         major = (getattr(student_ctx, "major", None) or "Công nghệ thông tin") if student_ctx else "Công nghệ thông tin"
 
         personal_data_str = (
-            f"- Họ tên: {student_name} | MSSV: {mssv} | Ngành: {major}\n"
+            f"- Họ tên: {student_name} | MSSV: {mssv} | Khóa: {cohort} | Ngành: {major}\n"
         )
 
         if live_student_data:
@@ -411,24 +788,51 @@ def build_personalized_system_prompt(
             ranking = live_student_data.get("ranking", "Giỏi")
             acc_credits = live_student_data.get("accumulatedCredits", 88)
             req_credits = live_student_data.get("requiredCredits", 145)
+            rem_credits = live_student_data.get("remainingCredits", max(0.0, req_credits - acc_credits))
             training_point = live_student_data.get("trainingPoint", 85)
             debt_amount = live_student_data.get("debtAmount", 0)
             paid_amount = live_student_data.get("paidAmount", 14850000)
             total_tuition = live_student_data.get("totalTuition", 14850000)
+            discount_amount = live_student_data.get("discountAmount", 0)
+            scholarship_note = live_student_data.get("scholarshipNote", "")
+            pay_date = live_student_data.get("paymentDate", "")
+            pay_method = live_student_data.get("paymentMethod", "")
             schedule = live_student_data.get("schedule", [])
+            courses_detail = live_student_data.get("coursesDetail", [])
+            other_fees = live_student_data.get("otherFees", [])
 
             personal_data_str += (
-                f"- Điểm: GPA = {gpa10}/10, CPA = {cpa4}/4.00 | Xếp loại: {ranking} | Điểm rèn luyện: {training_point}/100\n"
-                f"- Tín chỉ: Đã đạt {acc_credits}/{req_credits} TC\n"
-                f"- Học phí: Tổng {total_tuition:,} đ | Đã đóng: {paid_amount:,} đ | Còn nợ: {debt_amount:,} đ\n"
+                f"- Lý lịch: Lớp {live_student_data.get('classId', '')} | Chuyên ngành: {live_student_data.get('specialization', major)} | "
+                f"Hệ: {live_student_data.get('trainingType', '')} | Quê quán: {live_student_data.get('birthPlace', '')}\n"
+                f"- Điểm: GPA = {gpa10}/10, CPA = {cpa4}/4.00 | Xếp loại: {ranking} | ĐRL: {training_point}/100\n"
+                f"- Tín chỉ: Đã đạt {acc_credits:.0f}/{req_credits:.0f} TC (còn thiếu {rem_credits:.0f} TC để tốt nghiệp)\n"
+                f"- Học phí: Tổng {total_tuition:,.0f} đ | Miễn giảm: {discount_amount:,.0f} đ | Đã đóng: {paid_amount:,.0f} đ ({pay_date} - {pay_method}) | Còn nợ: {debt_amount:,.0f} đ\n"
             )
+            if scholarship_note:
+                personal_data_str += f"- Học bổng / Miễn giảm: {scholarship_note}\n"
+            if live_student_data.get("awards") or live_student_data.get("extracurricular"):
+                personal_data_str += (
+                    f"- Thành tích & Ngoại khóa: {live_student_data.get('awards', '')} | {live_student_data.get('extracurricular', '')}\n"
+                )
+
+            if courses_detail:
+                passed_names = [f"{c.get('name')} ({c.get('score10')}/{c.get('scoreLetter')})" for c in courses_detail if c.get("status") == "Đạt"]
+                failed_names = [f"{c.get('name')} ({c.get('score10')}/{c.get('scoreLetter')})" for c in courses_detail if c.get("status") != "Đạt"]
+                if passed_names:
+                    personal_data_str += f"- Môn đã đạt ({len(passed_names)}): {', '.join(passed_names)}\n"
+                if failed_names:
+                    personal_data_str += f"- Môn CHƯA ĐẠT ({len(failed_names)}): {', '.join(failed_names)}\n"
 
             if schedule:
                 schedule_summary = "; ".join([
-                    f"{s.get('day', s.get('dayOfWeek', ''))}: {s.get('course', s.get('courseName', ''))} (Phòng {s.get('room', '')}, {s.get('time', '')})"
-                    for s in schedule[:3]
+                    f"{s.get('day', s.get('dayOfWeek', ''))}: {s.get('course', s.get('courseName', ''))} (Phòng {s.get('room', '')}, {s.get('time', '')}, {s.get('campus', '')}, GV: {s.get('lecturer', '')})"
+                    for s in schedule
                 ])
                 personal_data_str += f"- Lịch học tuần này: {schedule_summary}\n"
+
+            if other_fees:
+                unpaid_other = [f"{f.get('code')} ({f.get('amount', 0):,}đ)" for f in other_fees if f.get('status') != 'Đã nộp']
+                personal_data_str += f"- Học phí khác: {'Chưa nộp: ' + ', '.join(unpaid_other) if unpaid_other else 'Đã nộp đủ 5/5 khoản'}\n"
 
             # Bài tập trực tuyến (Elearning UTH) của riêng sinh viên này
             assignments = live_student_data.get("assignments", [])
@@ -447,15 +851,24 @@ def build_personalized_system_prompt(
         return base_persona + (
             f"\n[DỮ LIỆU SINH VIÊN {student_name.upper()} (MSSV: {mssv})]:\n"
             f"{personal_data_str}\n"
-            "- NGUYÊN TẮC TRẢ LỜI NGẮN GỌN (Tối đa 1-3 câu):\n"
-            "  + Hỏi bài tập / deadline: Nêu chính xác tên môn, bài tập, hạn nộp và số ngày còn lại trong 1-2 câu.\n"
-            "  + Hỏi điểm: Nêu GPA, CPA, ĐRL và xếp loại trong 1 câu.\n"
-            "  + Hỏi học phí: Nêu số tiền nợ/đã đóng và STK trong 1-2 câu.\n"
-            "  + Hỏi lịch học: Nêu các môn trong tuần trong 2-3 gạch đầu dòng.\n"
+            "- NGUYÊN TẮC TRẢ LỜI NGẮN GỌN (Tối đa 1-4 gạch đầu dòng rõ ràng):\n"
+            "  + Hỏi tín chỉ / tốt nghiệp: Nêu rõ tín chỉ đã đạt/yêu cầu/còn thiếu, CPA, môn nợ (nếu có) và học phí.\n"
+            "  + Hỏi bài tập / deadline: Nêu chính xác tên môn, bài tập, hạn nộp và số ngày còn lại.\n"
+            "  + Hỏi điểm / môn đạt / rớt: Nêu chính xác điểm GPA/CPA, môn đạt hoặc môn chưa đạt.\n"
+            "  + Hỏi học phí: Nêu tổng học phí, miễn giảm, đã đóng, còn nợ, học phí khác và STK nếu còn nợ.\n"
+            "  + Hỏi lịch học: Nêu đầy đủ các môn, giờ, phòng, cơ sở và giảng viên.\n"
             "- TUYỆT ĐỐI KHÔNG giải thích dài dòng, không dùng lời chúc sáo rỗng."
         )
 
     elif role == "parent":
+        if query_scope == "GENERAL":
+            return base_persona + (
+                "\n[PHẠM VI CÂU HỎI: THÔNG TIN CHUNG / QUY CHẾ TRƯỜNG UTH]\n"
+                "- Quý phụ huynh đang hỏi quy định hoặc thông tin CHUNG của Trường ĐH Giao thông Vận tải TP.HCM.\n"
+                "- TUYỆT ĐỐI chỉ trả lời theo quy chế/thông tin chung của trường, lịch sự và ngắn gọn, "
+                "KHÔNG tự ý chèn điểm số hoặc công nợ cá nhân của con em khi chưa được hỏi."
+            )
+
         student_name = getattr(student_ctx, "name", "con em") if student_ctx else "con em"
         mssv = getattr(student_ctx, "mssv", "") if student_ctx else ""
 
@@ -466,12 +879,15 @@ def build_personalized_system_prompt(
             ranking = live_student_data.get("ranking", "Giỏi")
             acc_credits = live_student_data.get("accumulatedCredits", 88)
             req_credits = live_student_data.get("requiredCredits", 145)
+            rem_credits = live_student_data.get("remainingCredits", max(0.0, req_credits - acc_credits))
             training_point = live_student_data.get("trainingPoint", 85)
             debt_amount = live_student_data.get("debtAmount", 0)
+            failed_names = [c.get("name") for c in live_student_data.get("coursesDetail", []) if c.get("status") != "Đạt"]
 
             personal_data_str += (
-                f"- Kết quả học tập: GPA = {gpa10}, CPA = {cpa4} ({ranking}) | ĐRL: {training_point}/100 | Tín chỉ: {acc_credits}/{req_credits}\n"
-                f"- Tình trạng học phí: Còn nợ {debt_amount:,} đ\n"
+                f"- Kết quả học tập: GPA = {gpa10}, CPA = {cpa4} ({ranking}) | ĐRL: {training_point}/100 | Tín chỉ: {acc_credits:.0f}/{req_credits:.0f} (còn thiếu {rem_credits:.0f} TC)\n"
+                f"- Môn chưa đạt: {', '.join(failed_names) if failed_names else 'Không có'}\n"
+                f"- Tình trạng học phí: Còn nợ {debt_amount:,.0f} đ\n"
             )
 
         return base_persona + (
@@ -483,67 +899,325 @@ def build_personalized_system_prompt(
 
     return base_persona
 
-    return base_persona
+
+_SKIP_HISTORY_MARKERS = (
+    'ket noi ai dang tam thoi gian doan',
+    'vi pham chinh sach an toan thong tin',
+    'vi ly do bao mat thong tin sinh vien uth',
+    'ngon tu cua ban chua phu hop',
+    'tan cong ky thuat',
+    'tam thoi bi khoa',
+    'xin chao ban! minh la',
+    'chao **',
+    'kinh chao quy phu huynh! minh la',
+)
+
+_TOPIC_DETECT_RULES = (
+    ('ASSIGNMENTS', ('bai tap', 'deadline', 'elearning', 'tieu luan', 'lab 0', 'bai lab', 'nop bai', 'chiếc máy bay', 'chiec may bay')),
+    ('INSURANCE', ('bao hiem', 'bhyt', 'vssid', 'bhtn')),
+    ('LIBRARY', ('thu vien', 'muon sach', 'opac')),
+    ('PARKING', ('gui xe', 'giu xe', 've xe', 'bai xe', 'bai giu xe')),
+    ('SCHEDULE', ('lich hoc', 'thoi khoa bieu', 'tkb', 'phong hoc', 'ca hoc', 'giang vien', 'lich hoc **thu')),
+    ('GPA', ('gpa', 'cpa', 'diem so', 'hoc luc', 'xep loai', 'ren luyen', 'thang diem', 'bang diem')),
+    ('TUITION', ('hoc phi', 'cong no', 'dong tien', 'ngan hang', 'stk', 'so tai khoan', 'vietcombank', 'hoc phi khac')),
+    ('SCHOLARSHIP', ('hoc bong', 'khuyen khich hoc tap', 'vay von')),
+    ('CAMPUS', ('co so 1', 'co so 2', 'co so 3', 'vo oanh', 'truong van hai', 'to ky', 'dia chi')),
+    ('COURSE_REGISTRATION', ('dang ky hoc phan', 'dkhp', 'dang ky mon', 'hoc lai', 'rut hoc phan')),
+    ('CURRICULUM', ('chuong trinh khung', 'ctk', 'chuong trinh dao tao', 'tien quyet', 'the chat')),
+    ('GRADUATION', ('tot nghiep', 'tin chi tich luy', 'chuan dau ra', 'toeic', 'mos', 'ra truong')),
+    ('PROCEDURES', ('bao luu', 'kham suc khoe', 'xac nhan sinh vien', 'giay gioi thieu', 'the sinh vien')),
+    ('ADMISSION', ('tuyen sinh', 'diem chuan', 'van bang 2', 'thac si', 'tien si')),
+    ('PROFILE', ('ho so', 'que quan', 'noi sinh', 'ngay sinh', 'chuyen nganh', 'lop / khoa', 'khoa / nganh')),
+)
+
+_KNOWN_COURSES_CANONICAL = (
+    ('lap trinh huong doi tuong java', 'Lập trình hướng đối tượng Java'),
+    ('java', 'Lập trình hướng đối tượng Java'),
+    ('cau truc du lieu', 'Cấu trúc dữ liệu'),
+    ('lap trinh web nang cao', 'Lập trình Web nâng cao'),
+    ('lap trinh web', 'Lập trình Web nâng cao'),
+    ('toan roi rac', 'Toán rời rạc'),
+    ('he quan tri csdl', 'Hệ quản trị CSDL'),
+    ('tri tue nhan tao', 'Trí tuệ nhân tạo'),
+    ('mang may tinh', 'Mạng máy tính & An toàn bảo mật'),
+    ('quan tri mang', 'Quản trị mạng'),
+    ('thuy luc cong trinh bien', 'Thủy lực công trình biển & Sông ngòi'),
+    ('dia chat cong trinh bien', 'Địa chất công trình biển'),
+    ('ky thuat nao vet', 'Kỹ thuật nạo vét luồng tàu'),
+    ('thiet ke de chan song', 'Thiết kế đê chắn sóng'),
+    ('thuc tap tot nghiep', 'Thực tập tốt nghiệp'),
+)
+
+
+def _extract_clean_history_items(history: Optional[list], max_items: int = 6) -> List[Dict[str, str]]:
+    """Chuẩn hóa lịch sử sạch gần nhất, bỏ qua thông báo chào, lỗi mạng và câu bị chặn."""
+    if not history:
+        return []
+    cleaned: List[Dict[str, str]] = []
+    for item in history[-(max_items * 2):]:
+        if hasattr(item, 'model_dump'):
+            d = item.model_dump()
+        elif isinstance(item, dict):
+            d = item
+        else:
+            continue
+        text = (d.get('text') or d.get('content') or '').strip()
+        if not text:
+            continue
+        t_norm = remove_accents(text.lower())
+        if any(marker in t_norm for marker in _SKIP_HISTORY_MARKERS):
+            continue
+        role_val = 'model' if str(d.get('role', 'user')).lower() in ('model', 'assistant', 'bot') else 'user'
+        cleaned.append({'role': role_val, 'text': text})
+    return cleaned[-max_items:]
+
+
+def _detect_topic_in_text(text_norm: str) -> Optional[str]:
+    """Nhận diện chủ đề nổi bật từ một đoạn văn bản đã chuẩn hóa không dấu."""
+    s_norm = normalize_student_slang(text_norm)
+    for topic, markers in _TOPIC_DETECT_RULES:
+        if any(m in s_norm for m in markers):
+            return topic
+    return None
 
 
 def resolve_conversation_intent(query: str, history: Optional[list] = None) -> tuple[str, str, bool]:
     """
     Phân giải ý định và chủ đề hội thoại đa tầng (Multi-turn Context Resolution).
-    Tự động liên kết các câu hỏi ngắn, câu hỏi đại từ kế thừa ('cái nào sớm nhất', 'nộp ở đâu', 'mấy giờ')
-    với chủ đề đang trao đổi ở các lượt trước, ngăn chặn 100% tình trạng trả lời lạc đề.
-    
+    Giới hạn cửa sổ sạch gần nhất, ưu tiên chủ đề lượt gần nhất và xử lý hồi chỉ đại từ.
     Returns:
         (current_intent, active_topic, is_followup)
     """
-    q_norm = remove_accents(query.lower()).strip()
-    primary_intent, conf = classify_intent(query)
+    q_norm = normalize_student_slang(remove_accents(query.lower()).strip())
+    primary_intent, _ = classify_intent(query)
 
-    # 1. Kiểm tra xem câu hỏi có chứa các đại từ / từ khóa chỉ định tiếp nối không
-    followup_markers = [
+    followup_markers = (
         'cai nao', 'bai nao', 'mon nao', 'som nhat', 'gap nhat', 'nop truoc',
         'het han truoc', 'o dau', 'khi nao', 'may gio', 'con khong', 'chi tiet',
-        'lam sao', 'nhu the nao', 'the nao', 'cai do', 'mon do', 'bai do', 'uu tien',
-        'dieu kien', 'tieu chuan', 'yeu cau', 'can dieu kien gi', 'lam sao de'
-    ]
-    is_short_query = len(query.strip().split()) <= 7
+        'lam sao', 'nhu the nao', 'the nao', 'cai do', 'mon do', 'bai do', 'khoan do',
+        'mon day', 'bai day', 'hom do', 'uu tien', 'dieu kien', 'tieu chuan',
+        'yeu cau', 'can dieu kien gi', 'lam sao de', 'con cua truong', 'the con',
+        'vay con', 'con em', 'con toi', 'con con em', 'con he ', 'con clc', 'con thac si',
+        'con dai tra', 'con co so', 'con thu ', 'con ngay mai', 'con t2', 'con t3', 'con t4',
+        'con t5', 'con t6', 'con t7', 'thu 7 thi sao', 'qua dem thi sao', 'xe dap',
+        'phong nao', 'ai day', 'giang vien nao', 'chuyen khoan vao dau', 'nop vao dau',
+        'con gi nua', 'bao nhieu tin', 'thoi gian', 'han nop', 'han chot', 'bao nhieu'
+    )
+    anaphora_markers = ('mon do', 'mon day', 'mon nay', 'bai do', 'bai day', 'khoan do', 'hom do', 'cai do', 'o tren', 'vua roi')
+    words_count = len(query.strip().split())
     has_marker = any(m in q_norm for m in followup_markers)
-    is_followup = is_short_query and has_marker
+    has_anaphora = any(a in q_norm for a in anaphora_markers)
+    starts_continuer = q_norm.startswith(('the con ', 'vay con ', 'con ', 'the thi ', 'vay '))
+    has_general_anchor = any(pat in q_norm for pat in STRONG_GENERAL_PATTERNS) and not starts_continuer and 'con cua truong' not in q_norm
+
+    is_short_followup = words_count <= 9 and has_marker and not has_general_anchor
+    is_anaphoric_followup = (words_count <= 14 and (has_anaphora or starts_continuer))
+    clean_hist = _extract_clean_history_items(history, max_items=6)
+    is_followup = bool(clean_hist) and (is_short_followup or is_anaphoric_followup)
 
     active_topic = primary_intent
 
-    # 2. Nếu là câu hỏi tiếp nối và có lịch sử hội thoại -> Xác định chủ đề từ lượt trước
-    if is_followup and history:
-        for item in reversed(history):
-            text = (item.get('text') or item.get('content') or '').lower()
-            text_norm = remove_accents(text)
-            
-            # Kiểm tra chủ đề bài tập
-            if any(k in text_norm for k in ['bai tap', 'deadline', 'han nop', 'elearning', 'tieu luan', 'do an', 'lab']):
-                active_topic = 'ASSIGNMENTS'
-                break
-            # Kiểm tra chủ đề bảo hiểm y tế
-            if any(k in text_norm for k in ['bao hiem', 'bhyt', 'vssid']):
-                active_topic = 'INSURANCE'
-                break
-            # Kiểm tra chủ đề đăng ký học phần
-            if any(k in text_norm for k in ['dang ky hoc phan', 'dkhp', 'dang ky mon']):
-                active_topic = 'COURSE_REGISTRATION'
-                break
-            # Kiểm tra chủ đề chương trình khung
-            if any(k in text_norm for k in ['chuong trinh khung', 'ctk', 'chuong trinh dao tao']):
-                active_topic = 'CURRICULUM'
-                break
-            # Kiểm tra chủ đề học phí
-            if any(k in text_norm for k in ['hoc phi', 'cong no', 'dong tien', 'ngan hang', 'stk', 'so tai khoan']):
-                active_topic = 'TUITION'
-                break
-            # Kiểm tra chủ đề lịch học
-            if any(k in text_norm for k in ['lich hoc', 'thoi khoa bieu', 'phong hoc', 'tuan nay']):
-                active_topic = 'SCHEDULE'
-                break
-            # Kiểm tra chủ đề điểm số
-            if any(k in text_norm for k in ['gpa', 'cpa', 'diem so', 'hoc luc', 'xep loai', 'ren luyen', 'hoc sinh gioi', 'sinh vien gioi', 'loai gioi', 'xuat sac']):
-                active_topic = 'GPA'
-                break
+    if is_followup and clean_hist and primary_intent == 'GENERAL':
+        # 1. Ưu tiên đọc lượt USER gần nhất có chủ đề rõ ràng (tránh bị footer câu trả lời bot kéo lệch)
+        matched_topic = None
+        for item in reversed(clean_hist):
+            if item['role'] == 'user':
+                detected = _detect_topic_in_text(remove_accents(item['text'].lower()))
+                if detected:
+                    matched_topic = detected
+                    break
+        # 2. Fallback sang lượt BOT gần nhất nếu user lượt trước dùng câu nối hoàn toàn không chứa chủ đề
+        if not matched_topic:
+            for item in reversed(clean_hist):
+                detected = _detect_topic_in_text(remove_accents(item['text'].lower()))
+                if detected:
+                    matched_topic = detected
+                    break
+        if matched_topic:
+            active_topic = matched_topic
 
     return primary_intent, active_topic, is_followup
+
+
+def _extract_recent_entities(clean_hist: List[Dict[str, str]]) -> Dict[str, Optional[str]]:
+    """Trích xuất tên môn học, thứ/ngày gần nhất và phạm vi lượt trước từ lịch sử sạch."""
+    last_course: Optional[str] = None
+    last_day: Optional[str] = None
+    last_scope: Optional[str] = None
+
+    day_patterns = (
+        ('Thứ 2', ('thu 2', 't2')),
+        ('Thứ 3', ('thu 3', 't3')),
+        ('Thứ 4', ('thu 4', 't4')),
+        ('Thứ 5', ('thu 5', 't5')),
+        ('Thứ 6', ('thu 6', 't6')),
+        ('Thứ 7', ('thu 7', 't7')),
+        ('Chủ nhật', ('chu nhat',)),
+        ('Hôm nay', ('hom nay',)),
+        ('Ngày mai', ('ngay mai',)),
+    )
+
+    for item in reversed(clean_hist):
+        t_norm = normalize_student_slang(remove_accents(item['text'].lower()))
+        if last_course is None:
+            for course_key, course_label in _KNOWN_COURSES_CANONICAL:
+                if re.search(r'(?<!\w)' + re.escape(course_key) + r'(?!\w)', t_norm):
+                    last_course = course_label
+                    break
+        if last_day is None:
+            for d_label, d_aliases in day_patterns:
+                if any(re.search(r'(?<!\w)' + re.escape(a) + r'(?!\w)', t_norm) for a in d_aliases):
+                    last_day = d_label
+                    break
+        if last_scope is None and item['role'] == 'user':
+            last_scope, _ = classify_query_scope(item['text'], history=None)
+        if last_course and last_day and last_scope:
+            break
+
+    return {'last_course': last_course, 'last_day': last_day, 'last_scope': last_scope}
+
+
+def resolve_contextual_query(
+    query: str,
+    history: Optional[list] = None,
+    role: str = "student"
+) -> tuple[str, Dict[str, Any]]:
+    """
+    Viết lại thông minh các câu hỏi nối tiếp phụ thuộc ngữ cảnh (hội thoại dài, liên tiếp):
+    - Giải hồi chỉ đại từ ('môn đó' -> tên môn vừa nhắc).
+    - Chuyển mạch chủ đề nối tiếp ('thế còn thứ 5?', 'ai dạy?', 'phòng nào?', 'thứ 7 thì sao?', 'còn cơ sở 3?').
+    - Đảo chiều phạm vi Personal <-> General ('thế còn của trường?', 'còn hệ CLC?', 'còn em thì sao?').
+    Tuyệt đối giữ nguyên các câu hỏi độc lập hoặc câu hỏi ngắn mơ hồ khi chưa có lịch sử ('hạn nộp').
+    """
+    clean_hist = _extract_clean_history_items(history, max_items=6)
+    if not clean_hist:
+        return query, {'is_rewritten': False, 'active_topic': None, 'is_followup': False}
+
+    raw_stripped = query.strip()
+    q_lower = raw_stripped.lower()
+    q_norm = normalize_student_slang(remove_accents(q_lower))
+    q_core = q_norm.strip(' ?!.,')
+    primary_intent, active_topic, is_followup = resolve_conversation_intent(query, clean_hist)
+    entities = _extract_recent_entities(clean_hist)
+    last_course = entities['last_course']
+    last_day = entities['last_day']
+
+    # Xác định chủ đề trực tiếp từ lịch sử (dùng cho các câu nối ngắn như 'Hạn nộp?', 'Còn Thạc sĩ thì sao?')
+    hist_topic: Optional[str] = None
+    for item in reversed(clean_hist):
+        if item['role'] == 'user':
+            hist_topic = _detect_topic_in_text(remove_accents(item['text'].lower()))
+            if hist_topic:
+                break
+    if not hist_topic:
+        for item in reversed(clean_hist):
+            hist_topic = _detect_topic_in_text(remove_accents(item['text'].lower()))
+            if hist_topic:
+                break
+
+    # 1. Giải hồi chỉ đại từ tên môn ('môn đó' / 'môn đấy' / 'môn này')
+    if last_course and any(p in q_norm for p in ('mon do', 'mon day', 'mon nay')):
+        rewritten = re.sub(
+            r'\bmôn\s+(?:đó|đấy|này|kia)\b|\bmon\s+(?:do|day|nay|kia)\b',
+            f'môn {last_course}',
+            raw_stripped,
+            flags=re.IGNORECASE | re.UNICODE
+        )
+        if rewritten != raw_stripped:
+            return rewritten, {'is_rewritten': True, 'active_topic': active_topic or 'GPA', 'is_followup': True, 'entity': last_course}
+
+    # Chỉ rewrite các câu nối tiếp thực sự ngắn/mơ hồ; giữ nguyên câu hỏi độc lập đầy đủ chủ ngữ
+    words_cnt = len(raw_stripped.split())
+    if not is_followup and words_cnt > 8:
+        return query, {'is_rewritten': False, 'active_topic': active_topic, 'is_followup': False}
+
+    # 2. Xử lý câu ngắn mơ hồ 'hạn nộp' khi ĐÃ có ngữ cảnh trước
+    if q_core in ('han nop', 'han', 'khi nao nop', 'han chot', 'thoi han', 'nop khi nao', 'deadline'):
+        deadline_topic = hist_topic or active_topic
+        if deadline_topic == 'TUITION':
+            return "Hạn nộp học phí đợt chính của trường là ngày nào?", {'is_rewritten': True, 'active_topic': 'TUITION', 'is_followup': True}
+        if deadline_topic == 'INSURANCE':
+            return "Hạn nộp BHYT sinh viên là khi nào?", {'is_rewritten': True, 'active_topic': 'INSURANCE', 'is_followup': True}
+        if deadline_topic == 'ASSIGNMENTS':
+            return "Bài tập nào tôi cần nộp sớm nhất?", {'is_rewritten': True, 'active_topic': 'ASSIGNMENTS', 'is_followup': True}
+
+    # 3. Đảo chiều phạm vi -> Hỏi sang của TRƯỜNG / CHUNG ('thế còn của trường?', 'còn hệ CLC?', 'còn Thạc sĩ?')
+    asks_school_switch = any(p in q_norm for p in ('cua truong', 'truong thi sao', 'nha truong', 'ben truong'))
+    asks_clc_switch = any(p in q_norm for p in ('he clc', 'chat luong cao', 'clc thi sao', 'con clc'))
+    asks_master_switch = any(p in q_norm for p in ('thac si', 'tien si', 'sau dai hoc'))
+    effective_hist_topic = hist_topic or active_topic
+    if words_cnt <= 9 and (asks_school_switch or asks_clc_switch or asks_master_switch):
+        if effective_hist_topic == 'TUITION':
+            if asks_clc_switch and 'hoc phi' not in q_norm:
+                return "Học phí 1 tín chỉ hệ chất lượng cao (CLC) của trường UTH bao nhiêu?", {'is_rewritten': True, 'active_topic': 'TUITION', 'is_followup': True}
+            if asks_master_switch and 'hoc phi' not in q_norm and not any(w in q_norm for w in ('tuyen sinh', 'dang ky')):
+                return "Học phí chương trình Thạc sĩ và Tiến sĩ tại trường UTH bao nhiêu 1 tín chỉ?", {'is_rewritten': True, 'active_topic': 'TUITION', 'is_followup': True}
+            if asks_school_switch and 'hoc phi' not in q_norm:
+                return "Học phí của trường UTH là bao nhiêu?", {'is_rewritten': True, 'active_topic': 'TUITION', 'is_followup': True}
+        elif effective_hist_topic == 'GPA' and asks_school_switch and 'thang diem' not in q_norm:
+            return "Thang điểm GPA và tiêu chuẩn xếp loại học lực tại trường UTH như thế nào?", {'is_rewritten': True, 'active_topic': 'GPA', 'is_followup': True}
+
+    # 4. Đảo chiều phạm vi -> Quay lại dữ liệu CÁ NHÂN ('còn em thì sao?', 'còn tôi?', 'còn con em?')
+    asks_self_switch = q_core in (
+        'con em', 'con em thi sao', 'the con em', 'con toi', 'con toi thi sao', 'the con toi',
+        'con minh', 'con minh thi sao', 'con con em', 'con con em thi sao', 'con chau thi sao',
+        'cua em thi sao', 'cua toi thi sao', 'cua con thi sao'
+    )
+    if asks_self_switch and role in ('student', 'parent'):
+        owner = 'con em' if role == 'parent' else 'tôi'
+        topic_templates = {
+            'TUITION': f"Học phí và công nợ hiện tại của {owner} là bao nhiêu?",
+            'GPA': f"Điểm GPA và CPA hiện tại của {owner} là bao nhiêu?",
+            'ASSIGNMENTS': f"Danh sách bài tập chưa nộp của {owner} là gì?",
+            'SCHEDULE': f"Lịch học tuần này của {owner}?",
+            'GRADUATION': f"Tôi còn thiếu bao nhiêu tín chỉ nữa thì tốt nghiệp?" if role == 'student' else f"Tiến độ tốt nghiệp của con em hiện tại ra sao?",
+            'SCHOLARSHIP': f"Tôi có được học bổng hay miễn giảm học phí gì không?" if role == 'student' else f"Thông tin học bổng của con em?",
+            'INSURANCE': f"BHYT của {owner} đã đóng chưa?",
+        }
+        if active_topic in topic_templates:
+            return topic_templates[active_topic], {'is_rewritten': True, 'active_topic': active_topic, 'is_followup': True}
+
+    # 5. Câu nối tiếp theo chủ đề đang bàn
+    if effective_hist_topic == 'TUITION' and not any(k in q_norm for k in ('bai tap', 'elearning', 'tieu luan', 'do an', 'lab', 'bhyt')):
+        if any(p in q_norm for p in ('chuyen khoan vao dau', 'nop vao dau', 'dong vao dau', 'nop o dau', 'dong o dau', 'so tai khoan nao', 'stk nao', 'ngan hang nao')) and 'hoc phi' not in q_norm:
+            if role == 'guest':
+                return "Số tài khoản ngân hàng chuyển khoản nộp học phí của trường UTH?", {'is_rewritten': True, 'active_topic': 'TUITION', 'is_followup': True}
+            owner = 'con em' if role == 'parent' else 'tôi'
+            return f"Tôi còn nợ học phí thì chuyển khoản nộp vào số tài khoản nào?" if role == 'student' else f"Học phí của {owner} nộp vào số tài khoản nào?", {'is_rewritten': True, 'active_topic': 'TUITION', 'is_followup': True}
+
+    if active_topic == 'SCHEDULE':
+        # Hỏi thứ khác ('thế còn thứ 5?', 'còn T6?', 'còn ngày mai?', 'hôm nay thì sao?')
+        day_match = re.search(r'\b(thu\s*[2-7]|t[2-7]|chu\s*nhat|ngay\s*mai|hom\s*nay)\b', q_norm)
+        if day_match and not any(k in q_norm for k in ('lich hoc', 'tkb', 'thoi khoa bieu', 'thu vien', 'gui xe', 'bao nhieu diem')):
+            day_token = day_match.group(1)
+            owner = 'con em' if role == 'parent' else 'tôi'
+            return f"Lịch học {day_token} của {owner}?", {'is_rewritten': True, 'active_topic': 'SCHEDULE', 'is_followup': True}
+        if any(p in q_norm for p in ('ai day', 'giang vien nao', 'phong nao', 'phong may', 'co so nao', 'may gio hoc', 'gio nao')) and not any(k in q_norm for k in ('lich hoc', 'tkb', 'thu vien')):
+            day_ctx = f" {last_day}" if last_day else " tuần này"
+            owner = 'con em' if role == 'parent' else 'tôi'
+            return f"Lịch học{day_ctx} của {owner} học phòng nào và giảng viên nào dạy?", {'is_rewritten': True, 'active_topic': 'SCHEDULE', 'is_followup': True}
+
+    if active_topic == 'ASSIGNMENTS':
+        if any(p in q_norm for p in ('nop o dau', 'nop cho nao', 'bam vao dau')) and not any(k in q_norm for k in ('bai tap', 'hoc phi', 'bhyt')):
+            return "Nộp bài tập ở đâu?", {'is_rewritten': True, 'active_topic': 'ASSIGNMENTS', 'is_followup': True}
+        if any(p in q_norm for p in ('con may ngay', 'con bao nhieu ngay', 'khi nao het han', 'sap het han')):
+            return "Bài tập nào tôi cần nộp sớm nhất và còn mấy ngày?", {'is_rewritten': True, 'active_topic': 'ASSIGNMENTS', 'is_followup': True}
+
+    if active_topic == 'LIBRARY':
+        if any(p in q_norm for p in ('thu 7', 't7', 'chu nhat', 'cuoi tuan', 'o dau', 'tang may', 'may gio')):
+            return "Giờ mở cửa Thư viện Trung tâm UTH thứ 7 và địa chỉ ở đâu?", {'is_rewritten': True, 'active_topic': 'LIBRARY', 'is_followup': True}
+
+    if active_topic == 'PARKING':
+        if any(p in q_norm for p in ('qua dem', 'ban dem', 'xe dap', 'xe may', 'sau 22')):
+            return "Biểu phí gửi xe máy, xe đạp và gửi qua đêm tại trường UTH bao nhiêu tiền?", {'is_rewritten': True, 'active_topic': 'PARKING', 'is_followup': True}
+
+    if active_topic == 'CAMPUS':
+        cs_match = re.search(r'\bco\s*so\s*([123])\b', q_norm)
+        if cs_match and 'dia chi' not in q_norm and 'o dau' not in q_norm:
+            return f"Địa chỉ Cơ sở {cs_match.group(1)} của trường UTH ở đâu?", {'is_rewritten': True, 'active_topic': 'CAMPUS', 'is_followup': True}
+
+    if active_topic == 'GPA':
+        if any(p in q_norm for p in ('xep loai', 'loai kha', 'loai gioi', 'loai xuat sac')) and words_cnt <= 7 and not any(k in q_norm for k in ('gpa', 'cpa', 'toi', 'em')):
+            return f"Điều kiện xếp loại học lực {raw_stripped} theo quy chế UTH là bao nhiêu?", {'is_rewritten': True, 'active_topic': 'GPA', 'is_followup': True}
+
+    return query, {'is_rewritten': False, 'active_topic': active_topic, 'is_followup': is_followup}

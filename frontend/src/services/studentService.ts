@@ -41,6 +41,51 @@ function getAuthHeader(): Record<string, string> {
   return token ? { 'Authorization': `Bearer ${token}` } : {};
 }
 
+export interface StudentDashboardPayload {
+  profile: StudentProfile;
+  schedule: ScheduleEvent[];
+  grades: { summary: any; semesters: SemesterData[] };
+  assignments: StudentAssignment[];
+  otherFees?: any[];
+}
+
+/**
+ * Tải trọn bộ dữ liệu Dashboard (hồ sơ, lịch học, bảng điểm, bài tập) trong 1 request duy nhất
+ */
+export async function getStudentDashboard(): Promise<StudentDashboardPayload | null> {
+  const cacheKey = getCacheKey('dashboard');
+  const cached = getFromCache<StudentDashboardPayload>(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const res = await fetch(`${API_BASE}/dashboard`, {
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeader(),
+      },
+    });
+
+    if (!res.ok) {
+      throw new Error(`HTTP error ${res.status}`);
+    }
+
+    const json = await res.json();
+    if (json.success && json.data) {
+      const payload = json.data as StudentDashboardPayload;
+      saveToCache(cacheKey, payload);
+      if (payload.profile) saveToCache(getCacheKey('profile'), payload.profile);
+      if (payload.schedule) saveToCache(getCacheKey('schedule'), payload.schedule);
+      if (payload.grades) saveToCache(getCacheKey('grades'), payload.grades);
+      if (payload.assignments) saveToCache(getCacheKey('assignments'), payload.assignments);
+      return payload;
+    }
+    return null;
+  } catch (err) {
+    console.warn('Không thể kết nối API dashboard:', err);
+    return null;
+  }
+}
+
 /**
  * Lấy hồ sơ cá nhân và chỉ số học tập (GPA, CPA, tín chỉ)
  */
@@ -247,6 +292,7 @@ export async function submitStudentAssignment(
     // Xóa cache để làm mới danh sách bài tập
     memoryCache.delete(getCacheKey('assignments'));
     memoryCache.delete(getCacheKey('profile'));
+    memoryCache.delete(getCacheKey('dashboard'));
 
     return data;
   } catch (err: any) {

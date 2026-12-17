@@ -10,7 +10,18 @@ import {
 } from 'lucide-react';
 import { StudentProfile } from '../../types/uth';
 import { semestersData, initialStudentProfile } from '../../data/mockData';
-import studentsData from '../../data/students_seed.json';
+
+let cachedOfflineSeed: any[] | null = null;
+async function loadOfflineStudentsSeed(): Promise<any[]> {
+  if (cachedOfflineSeed) return cachedOfflineSeed;
+  try {
+    const mod = await import('../../data/students_seed.json');
+    cachedOfflineSeed = (mod.default || mod) as any[];
+    return cachedOfflineSeed;
+  } catch {
+    return [];
+  }
+}
 
 // Danh sách 5 khoản thu khác chuẩn thực tế của UTH (Ảnh mẫu portal.ut.edu.vn/tuition)
 export const OTHER_FEES_TEMPLATE = [
@@ -167,7 +178,7 @@ export const DebtLookupView: React.FC<DebtLookupViewProps> = React.memo(({
   };
 
   // Tra cứu công nợ sinh viên từ dữ liệu gốc
-  const performCheckInfo = (mssvToCheck: string, semesterName: string) => {
+  const performCheckInfo = async (mssvToCheck: string, semesterName: string) => {
     const cleanMssv = (mssvToCheck || '').trim().toLowerCase();
     if (!cleanMssv) {
       setSearchError('Vui lòng nhập Mã sinh viên hoặc số CCCD.');
@@ -207,8 +218,9 @@ export const DebtLookupView: React.FC<DebtLookupViewProps> = React.memo(({
       return;
     }
 
-    // 2. Tra cứu trong cơ sở dữ liệu sinh viên mẫu (students_seed.json)
-    const found = (studentsData as any[]).find((s: any) =>
+    // 2. Tra cứu trong cơ sở dữ liệu sinh viên mẫu (nạp động students_seed.json)
+    const studentsData = await loadOfflineStudentsSeed();
+    const found = studentsData.find((s: any) =>
       (s.mssv && s.mssv.toLowerCase() === cleanMssv) ||
       (s.phone && s.phone === cleanMssv) ||
       (s.email && s.email.toLowerCase().includes(cleanMssv))

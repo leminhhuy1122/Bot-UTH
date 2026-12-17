@@ -11,6 +11,7 @@ export interface UserSession {
   parentStudent?: any;
   username?: string;
   loginTime: string;
+  fetchedAt?: number;
 }
 
 interface AuthContextType {
@@ -121,6 +122,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         role: 'student',
         student: studentData,
         loginTime: new Date().toISOString(),
+        fetchedAt: Date.now(),
       };
 
       localStorage.setItem('uth_user_role', 'student');
@@ -220,6 +222,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         role: 'student',
         student: studentData,
         loginTime: new Date().toISOString(),
+        fetchedAt: Date.now(),
       };
       localStorage.setItem('uth_user_role', 'student');
       localStorage.setItem('uth_session_auth', 'true');

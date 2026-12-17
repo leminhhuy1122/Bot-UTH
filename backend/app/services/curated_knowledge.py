@@ -6,6 +6,7 @@ UTH Assistant - Curated Knowledge & Test Case Resolution Engine
 import re
 import unicodedata
 from typing import Optional, Dict, Any, List
+from backend.app.services.nlp_engine import normalize_student_slang
 
 def remove_accents(text: str) -> str:
     """Loại bỏ dấu tiếng Việt để đối sánh mềm."""
@@ -24,7 +25,7 @@ def find_curated_answer(query: str, student_data: Optional[Dict[str, Any]] = Non
         return None
 
     raw_lower = query.lower().strip()
-    norm = remove_accents(raw_lower)
+    norm = normalize_student_slang(remove_accents(raw_lower))
 
     # -------------------------------------------------------------------------
     # TC01: Học lại thì điểm có cải thiện và xóa điểm cũ không
@@ -57,16 +58,16 @@ def find_curated_answer(query: str, student_data: Optional[Dict[str, Any]] = Non
         ('gpa' in norm and any(num in norm for num in ['3.0', '3.2', '3.5', '3.6']))
     ):
         courses = (student_data.get("coursesDetail") or []) if student_data else []
-        # Tìm các môn có điểm chưa tối ưu (B, B+, C, C+, D) để gợi ý
+        # Tìm các môn có điểm chưa tối ưu (< 3.8 hệ 4) để gợi ý theo bảng điểm thực tế
         candidate_courses = []
-        for c in courses:
+        sorted_courses = sorted(courses, key=lambda c: c.get("score4", 4.0))
+        for c in sorted_courses:
             score4 = c.get("score4", 4.0)
             letter = c.get("scoreLetter", "")
             if score4 < 3.8:
                 candidate_courses.append(f"Môn **{c.get('name')}** ({c.get('credits', 3)} TC - Điểm: {letter}/{score4})")
 
         if not candidate_courses:
-            # Gợi ý mặc định theo khung chương trình nếu chưa có chi tiết điểm
             candidate_courses = [
                 "Môn **Giải tích 1** (3 TC - Điểm hiện tại: B+ / 3.5)",
                 "Môn **Triết học Mác - Lênin** (3 TC - Điểm hiện tại: A / 4.0 hoặc các môn đại cương 3 TC có điểm C/B)",
@@ -74,15 +75,36 @@ def find_curated_answer(query: str, student_data: Optional[Dict[str, Any]] = Non
             ]
 
         courses_str = "\n".join([f"- {c}" for c in candidate_courses[:3]])
+        has_specific_target = any(num in norm for num in ['3.0', '3.2'])
 
+        if has_specific_target or not student_data:
+            return {
+                "tc_id": "TC02",
+                "intent": "WHAT_IF_SIMULATION",
+                "reply": (
+                    "Để nâng điểm GPA từ **3.0 lên 3.2** (tăng thêm 0.2 điểm tích lũy), bạn cần bù khoảng **10 đến 12 điểm chất lượng**.\n\n"
+                    "👉 **Số môn cần học**: Bạn chỉ cần học cải thiện **2 môn (khoảng 6 tín chỉ)** đạt điểm **A/A+ (4.0)** thay cho các môn điểm C/C+ hoặc B.\n\n"
+                    f"📚 **Đề xuất các môn ưu tiên học cải thiện trong bảng điểm của bạn**:\n{courses_str}\n\n"
+                    "💡 *Mẹo*: Ưu tiên chọn những môn 3 - 4 tín chỉ mà bạn đã nắm vững kiến thức để dễ dàng đạt điểm A kéo GPA nhanh nhất!"
+                ),
+                "action": {
+                    "type": "OPEN_VIEW",
+                    "target": "course-registration",
+                    "label": "📝 Mở Đăng ký học phần",
+                    "icon": "BookOpen",
+                    "description": "Xem danh sách môn mở để đăng ký học cải thiện"
+                }
+            }
+
+        cur_cpa = student_data.get("cpa4", 0.0)
+        cur_name = student_data.get("name", "bạn")
         return {
-            "tc_id": "TC02",
+            "tc_id": "TC02_PERSONAL",
             "intent": "WHAT_IF_SIMULATION",
             "reply": (
-                "Để nâng điểm GPA từ **3.0 lên 3.2** (tăng thêm 0.2 điểm tích lũy), bạn cần bù khoảng **10 đến 12 điểm chất lượng**.\n\n"
-                "👉 **Số môn cần học**: Bạn chỉ cần học cải thiện **2 môn (khoảng 6 tín chỉ)** đạt điểm **A/A+ (4.0)** thay cho các môn điểm C/C+ hoặc B.\n\n"
-                f"📚 **Đề xuất các môn ưu tiên học cải thiện trong bảng điểm của bạn**:\n{courses_str}\n\n"
-                "💡 *Mẹo*: Ưu tiên chọn những môn 3 - 4 tín chỉ mà bạn đã nắm vững kiến thức để dễ dàng đạt điểm A kéo GPA nhanh nhất!"
+                f"Dựa trên bảng điểm hiện tại của **{cur_name}** (CPA: **{cur_cpa}/4.00**), "
+                f"các môn bạn nên ưu tiên đăng ký học cải thiện/học lại để kéo điểm nhanh nhất:\n{courses_str}\n\n"
+                "💡 *Mẹo*: Ưu tiên chọn các môn điểm F/D/C có 3–4 tín chỉ trước để thay thế điểm cũ và tăng CPA rõ rệt."
             ),
             "action": {
                 "type": "OPEN_VIEW",
@@ -238,7 +260,7 @@ def find_curated_answer(query: str, student_data: Optional[Dict[str, Any]] = Non
     # -------------------------------------------------------------------------
     if (
         any(k in norm for k in ['tot nghiep tam thoi', 'tốt nghiệp tạm thời', 'bang tam thoi', 'bằng tạm thời', 'chung nhan tam thoi', 'chứng nhận tạm thời']) and
-        any(k in norm for k in ['khong len truong', 'không lên trường', 'k len truong', 'k lên trường', 'cach nao khac', 'cách nào khác', 'o xa', 'ở xa'])
+        any(k in norm for k in ['khong len truong', 'không lên trường', 'k len truong', 'k lên trường', 'khong len co so', 'k len co so', 'khong den truong', 'khong den co so', 'uy quyen', 'cach nao khac', 'cách nào khác', 'o xa', 'ở xa'])
     ):
         return {
             "tc_id": "TC10",
@@ -295,9 +317,12 @@ def find_curated_answer(query: str, student_data: Optional[Dict[str, Any]] = Non
         }
 
     # -------------------------------------------------------------------------
-    # TC14: Trường hiện đang có những môn thể chất nào
+    # TC14: Trường hiện đang có những môn thể chất nào (không bắt nhầm câu hỏi tính vào GPA)
     # -------------------------------------------------------------------------
-    if any(k in norm for k in ['mon the chat', 'môn thể chất', 'giao duc the chat', 'giáo dục thể chất', 'the chat nao', 'thể chất nào', 'mon the duc', 'môn thể dục']):
+    if (
+        any(k in norm for k in ['mon the chat', 'giao duc the chat', 'the chat nao', 'mon the duc'])
+        and not any(k in norm for k in ['tinh vao gpa', 'tinh gpa', 'co tinh'])
+    ):
         return {
             "tc_id": "TC14",
             "intent": "CURRICULUM",
@@ -316,28 +341,130 @@ def find_curated_answer(query: str, student_data: Optional[Dict[str, Any]] = Non
         }
 
     # -------------------------------------------------------------------------
-    # TC15: Học phí trung bình toàn khoá của trường là bao nhiêu
+    # TC15 & Biểu phí chung, Hạn nộp học phí, STK ngân hàng, Ca học chuẩn UTH
     # -------------------------------------------------------------------------
-    if ('hoc phi' in norm or 'học phí' in raw_lower) and any(
-        k in norm for k in ['toan khoa', 'toàn khoá', 'toàn khóa', 'tron khoa', 'trọn khóa', 'trung binh toan khoa', 'trung bình toàn khóa']
-    ):
+    has_personal_tuition_ref = any(
+        k in norm for k in (
+            'cua toi', 'cua em', 'cua con', 'cua minh', 'con no', 'da dong',
+            'toi no', 'em no', 'toi phai', 'em phai', 'bao tri', 'tang hoc phi',
+            'tre han', 'thoi hoc', 'ho so', 'mien giam', 'rut hoc phan', 'hoc phi khac',
+            '5 khoan', 'trang thanh toan', 'truot mon', 'rot mon', 'hoc lai', 'hoc bong'
+        )
+    )
+    has_school_tuition_marker = any(
+        k in norm for k in (
+            'toan khoa', 'tron khoa', 'trung binh toan khoa',
+            'cua truong', 'truong uth', 'tai uth', 'o uth', 'nha truong',
+            '1 tin chi', 'mot tin chi', 'moi tin chi', 'don gia tin chi',
+            'muc hoc phi', 'bieu phi', 'dai tra', 'chat luong cao', 'clc',
+            'tung he', 'cac he', 'chuong trinh chuan', 'tieng anh', 'thac si', 'tien si',
+            'cua nganh', 'nganh cong nghe', 'nganh logistics', 'truong minh'
+        )
+    )
+    has_stk_marker = any(k in norm for k in ('so tai khoan', 'stk', 'ngan hang', 'cu phap chuyen khoan', 'cu phap dong hoc phi'))
+
+    # Biểu phí chung + STK đóng tiền (câu ghép chung)
+    if ('hoc phi' in norm or 'tien hoc' in norm) and not has_personal_tuition_ref and has_school_tuition_marker and has_stk_marker:
+        return {
+            "tc_id": "TUITION_RATE_AND_STK",
+            "intent": "TUITION",
+            "reply": (
+                "1. **Mức học phí Trường ĐH Giao thông Vận tải TP.HCM (UTH)**:\n"
+                "- **Chương trình Chuẩn (Đại trà)**: **515.000 VNĐ/tín chỉ** (~14.000.000 – 16.500.000 VNĐ/học kỳ; **61.800.000 VNĐ** toàn khóa).\n"
+                "- **Chương trình Chất lượng cao (CLC)**: **1.120.000 VNĐ/tín chỉ** (~20.000.000 – 24.000.000 VNĐ/học kỳ; **134.400.000 VNĐ** toàn khóa).\n"
+                "2. **Thông tin chuyển khoản đóng học phí**:\n"
+                "- **Ngân hàng**: Vietcombank - Chi nhánh TP.HCM | **STK**: **0071000078912**\n"
+                "- **Cú pháp**: `HOCPHI <MSSV> <Họ và tên sinh viên>` (hoặc thanh toán trực tuyến qua cổng VNPay)."
+            ),
+            "action": {
+                "type": "OPEN_VIEW",
+                "target": "payment",
+                "label": "💳 Mở Cổng thanh toán học phí UTH",
+                "icon": "CreditCard",
+                "description": "Xem chi tiết công nợ và chuyển khoản học phí"
+            }
+        }
+
+    # Hạn nộp học phí đợt chính của trường
+    if any(k in norm for k in ('han nop hoc phi', 'han dong hoc phi', 'thoi han dong hoc phi')) and not has_personal_tuition_ref:
+        return {
+            "tc_id": "TUITION_DEADLINE",
+            "intent": "TUITION",
+            "reply": (
+                "Theo thông báo học vụ HK1 năm học 2026-2027 tại UTH, hạn nộp học phí đợt chính đến hết ngày **15/11/2026**. "
+                "Sinh viên đóng học phí qua cổng thanh toán VNPay hoặc chuyển khoản Vietcombank (**0071000078912**)."
+            ),
+            "action": {
+                "type": "OPEN_VIEW",
+                "target": "payment",
+                "label": "💳 Mở Cổng thanh toán học phí UTH",
+                "icon": "CreditCard",
+                "description": "Xem chi tiết công nợ và chuyển khoản học phí"
+            }
+        }
+
+    # STK / Ngân hàng / Cú pháp chuyển khoản học phí chung của trường
+    if has_stk_marker and ('hoc phi' in norm or 'tien' in norm or 'vietcombank' in norm or '0071000078912' in norm) and not has_personal_tuition_ref:
+        return {
+            "tc_id": "TUITION_STK",
+            "intent": "TUITION",
+            "reply": (
+                "Thông tin chuyển khoản nộp học phí chính thức của Trường ĐH Giao thông Vận tải TP.HCM (UTH):\n"
+                "- **Ngân hàng**: Vietcombank - Chi nhánh TP.HCM\n"
+                "- **Số tài khoản**: **0071000078912**\n"
+                "- **Tên tài khoản**: Trường Đại học Giao thông Vận tải TP.HCM\n"
+                "- **Cú pháp**: `HOCPHI <MSSV> <Họ và tên sinh viên>` (hoặc thanh toán trực tuyến qua cổng VNPay trên Portal)."
+            ),
+            "action": {
+                "type": "OPEN_VIEW",
+                "target": "payment",
+                "label": "💳 Mở Cổng thanh toán học phí UTH",
+                "icon": "CreditCard",
+                "description": "Xem chi tiết công nợ và chuyển khoản học phí"
+            }
+        }
+
+    is_general_tuition_rate_query = (
+        ('hoc phi' in norm or 'tien hoc' in norm or '1 tin chi' in norm or 'mot tin chi' in norm) and
+        not has_personal_tuition_ref and
+        not has_stk_marker and
+        not any(k in norm for k in ('han nop', 'han dong')) and
+        'hoc bong' not in norm and
+        has_school_tuition_marker
+    )
+    if is_general_tuition_rate_query:
         return {
             "tc_id": "TC15",
             "intent": "TUITION",
             "reply": (
-                "1. **Chương trình đại học** (khoảng 120 tín chỉ):\n"
-                "- **Chương trình chuẩn/đại trà**: 515.000 VNĐ/tín chỉ (khoảng **61.800.000 VNĐ** toàn khóa).\n"
-                "- **Chương trình tiên tiến/chất lượng cao**: 1.120.000 VNĐ/tín chỉ (khoảng **134.400.000 VNĐ** toàn khóa).\n"
+                "Mức học phí quy định tại Trường ĐH Giao thông Vận tải TP.HCM (UTH):\n"
+                "1. **Chương trình đại học** (khoảng 120 tín chỉ khung chuẩn):\n"
+                "- **Chương trình chuẩn/đại trà**: **515.000 VNĐ/tín chỉ** (khoảng 14.000.000 – 16.500.000 VNĐ/học kỳ; ước tính **61.800.000 VNĐ** toàn khóa).\n"
+                "- **Chương trình tiên tiến/chất lượng cao (CLC)**: **1.120.000 VNĐ/tín chỉ** (khoảng 20.000.000 – 24.000.000 VNĐ/học kỳ; ước tính **134.400.000 VNĐ** toàn khóa).\n"
                 "- **Chương trình hoàn toàn bằng tiếng Anh**:\n"
-                "  - Học phần tiếng Việt: 980.000 VNĐ/tín chỉ.\n"
-                "  - Học phần tiếng Anh: 1.500.000 VNĐ/tín chỉ.\n"
-                "  - Tổng học phí phụ thuộc vào số tín chỉ học bằng từng ngôn ngữ.\n\n"
+                "  - Học phần tiếng Việt: **980.000 VNĐ/tín chỉ**.\n"
+                "  - Học phần tiếng Anh: **1.500.000 VNĐ/tín chỉ**.\n\n"
                 "2. **Một số chương trình đào tạo khác**:\n"
-                "- **Chương trình Thạc sĩ**: 970.000 VNĐ/tín chỉ (áp dụng từ khóa 26.03 trở về sau).\n"
-                "- **Chương trình Tiến sĩ**: 1.110.000 VNĐ/tín chỉ (áp dụng từ tháng 06/2025 trở về sau)."
+                "- **Chương trình Thạc sĩ**: **970.000 VNĐ/tín chỉ** (áp dụng từ khóa 26.03 trở về sau).\n"
+                "- **Chương trình Tiến sĩ**: **1.110.000 VNĐ/tín chỉ** (áp dụng từ tháng 06/2025 trở về sau)."
             ),
             "action": None
         }
+
+    # Khung giờ ca học chuẩn của trường UTH
+    if any(k in norm for k in ('khung gio', 'ca 1', 'ca 2', 'ca 3', 'ca 4', 'ca toi', 'buoi toi', 'gio vao hoc', 'may gio vao hoc', 'thoi khoa bieu chung', 'thoi khoa bieu cac ca')):
+        if not any(k in norm for k in ('thu vien', 'gui xe', 'cua toi', 'cua em')):
+            return {
+                "tc_id": "CLASS_TIME_SLOTS",
+                "intent": "SCHEDULE",
+                "reply": (
+                    "Khung giờ các ca học chuẩn tại Trường ĐH Giao thông Vận tải TP.HCM (UTH):\n"
+                    "- **Sáng**: Ca 1 (**07:00 – 09:30**), Ca 2 (**09:40 – 12:10**).\n"
+                    "- **Chiều**: Ca 3 (**12:45 – 15:15**), Ca 4 (**15:25 – 17:55**).\n"
+                    "- **Tối**: Từ **18:00 – 20:30** (lớp học buổi tối/liên thông). Lịch từng môn hiển thị chi tiết trên Thời khóa biểu cá nhân."
+                ),
+                "action": None
+            }
 
     # -------------------------------------------------------------------------
     # TC16: Chính sách học bổng KKHT, học bổng doanh nghiệp hay hỗ trợ vay vốn
@@ -360,7 +487,16 @@ def find_curated_answer(query: str, student_data: Optional[Dict[str, Any]] = Non
     # -------------------------------------------------------------------------
     # TC18: Chính sách xét học bổng như thế nào
     # -------------------------------------------------------------------------
-    if ('chinh sach xet hoc bong' in norm or 'chính sách xét học bổng' in raw_lower or 'chinh sach hoc bong' in norm or 'chính sách học bổng' in raw_lower or 'xet hoc bong nhu the nao' in norm):
+    has_personal_scholarship_ref = any(p in norm for p in ('cua toi', 'cua em', 'cua minh', 'toi co', 'em co', 'toi duoc', 'em duoc'))
+    if (not has_personal_scholarship_ref) and (
+        'chinh sach xet hoc bong' in norm
+        or 'chính sách xét học bổng' in raw_lower
+        or 'chinh sach hoc bong' in norm
+        or 'chính sách học bổng' in raw_lower
+        or 'xet hoc bong nhu the nao' in norm
+        or 'hoc bong dau vao' in norm
+        or ('hoc bong' in norm and any(k in norm for k in ('xet ra sao', 'mien 100%', 'mien 50%')))
+    ):
         return {
             "tc_id": "TC18",
             "intent": "SCHOLARSHIP",
@@ -439,10 +575,11 @@ def find_curated_answer(query: str, student_data: Optional[Dict[str, Any]] = Non
     # -------------------------------------------------------------------------
     if (
         ('clc' in norm or 'chat luong cao' in norm or 'chất lượng cao' in raw_lower) and
-        any(k in norm for k in ['ha xuong', 'hạ xuống', 'chuyen xuong', 'chuyển xuống', 've dai tra', 'về đại trà', 'xuong dai tra', 'xuống đại trà'])
+        ('dai tra' in norm or 'đại trà' in raw_lower) and
+        any(k in norm for k in ['ha xuong', 'hạ xuống', 'chuyen xuong', 'chuyển xuống', 've dai tra', 'về đại trà', 'xuong dai tra', 'xuống đại trà', 'xuong he dai tra', 'sang he dai tra', 'sang dai tra', 'chuyen tu'])
     ) or (
         'tu bac clc ha' in norm or 'từ bậc clc hạ' in raw_lower or 'clc ha xuong' in norm or 'clc hạ xuống' in raw_lower
-    ):
+    ) or ('chuyen' in norm and 'xuong' in norm and 'dai tra' in norm):
         return {
             "tc_id": "TC21",
             "intent": "COURSE_REGISTRATION",
@@ -451,6 +588,88 @@ def find_curated_answer(query: str, student_data: Optional[Dict[str, Any]] = Non
                 "không được chuyển ngược từ CLC xuống đại trà nhé!"
             ),
             "action": None
+        }
+
+    # -------------------------------------------------------------------------
+    # Giờ mở cửa Thư viện Trung tâm UTH
+    # -------------------------------------------------------------------------
+    if 'thu vien' in norm and any(k in norm for k in ('gio', 'mo cua', 'dong cua', 'may gio', 'phuc vu', 'hoat dong')) and 'hkdn' not in norm:
+        return {
+            "tc_id": "LIBRARY_HOURS",
+            "intent": "LIBRARY",
+            "reply": (
+                "Thông tin giờ mở cửa **Thư viện Trung tâm UTH** (Tầng 2-3 Nhà C, Cơ sở 1 - Số 2 Võ Oanh):\n"
+                "- **Thứ 2 – Thứ 6**: **07:30 – 20:30**\n"
+                "- **Thứ 7**: **07:30 – 16:30**\n"
+                "- Chủ nhật và ngày lễ nghỉ theo lịch chung của Nhà trường."
+            ),
+            "action": None
+        }
+
+    # -------------------------------------------------------------------------
+    # Biểu phí giữ xe UTH
+    # -------------------------------------------------------------------------
+    if any(k in norm for k in ('gui xe', 'giu xe', 've xe', 'bai giu xe', 'bai xe')):
+        return {
+            "tc_id": "PARKING_FEE",
+            "intent": "PARKING",
+            "reply": (
+                "Biểu phí giữ xe tại các cơ sở Trường ĐH Giao thông Vận tải TP.HCM (UTH):\n"
+                "- **Xe đạp / xe đạp điện**: **2.000 VNĐ/lượt**.\n"
+                "- **Xe máy ban ngày**: **4.000 VNĐ/lượt**.\n"
+                "- **Xe máy gửi qua đêm** (sau 22:00): **10.000 VNĐ/đêm**."
+            ),
+            "action": None
+        }
+
+    # -------------------------------------------------------------------------
+    # Quy đổi thang điểm 10 -> 4, điểm chữ & xếp loại CPA chung (không bắt ĐRL / cá nhân)
+    # -------------------------------------------------------------------------
+    has_personal_grade_ref = any(p in norm for p in ('cua toi', 'cua em', 'cua minh', 'toi dat', 'em dat', 'hien tai', 'toi la', 'cua con'))
+    if (
+        not has_personal_grade_ref
+        and 'ren luyen' not in norm
+        and 'drl' not in norm
+        and (
+            any(re.search(r'\b' + k + r'\b', norm) for k in ('he 10', 'he 4', 'diem chu', 'quy doi diem'))
+            or (
+                any(k in norm for k in ('loai kha', 'loai gioi', 'loai trung binh'))
+                and any(k in norm for k in ('diem bao nhieu', 'bao nhieu diem', 'quy che', 'thang diem', 'tieu chuan', 'dat loai'))
+            )
+        )
+    ):
+        return {
+            "tc_id": "GPA_SCALE_AND_RANKING",
+            "intent": "GPA",
+            "reply": (
+                "Quy chế quy đổi **thang điểm 10 sang hệ 4.0, điểm chữ** và **xếp loại học lực** tại UTH:\n"
+                "- **Điểm chữ & hệ 4.0**: **A**: 8.5–10.0 (**4.0**) | **B+**: 8.0–8.4 (**3.5**) | **B**: 7.0–7.9 (**3.0**) | "
+                "**C+**: 6.5–6.9 (**2.5**) | **C**: 5.5–6.4 (**2.0**) | **D+**: 5.0–5.4 (**1.5**) | **D**: 4.0–4.9 (**1.0**) | **F**: < 4.0 (**0.0**, Không đạt).\n"
+                "- **Xếp loại học lực (CPA hệ 4.0)**: **Xuất sắc**: 3.60–4.00 | **Giỏi**: 3.20–3.59 | **Khá**: 2.50–3.19 | **Trung bình**: 2.00–2.49."
+            ),
+            "action": None
+        }
+
+    # -------------------------------------------------------------------------
+    # Hướng dẫn đăng ký học phần (ĐKHP)
+    # -------------------------------------------------------------------------
+    if 'huong dan' in norm and ('dang ky hoc phan' in norm or 'dkhp' in norm) and 'bo sung' not in norm:
+        return {
+            "tc_id": "COURSE_REG_GUIDE",
+            "intent": "COURSE_REGISTRATION",
+            "reply": (
+                "Hướng dẫn **Đăng ký học phần (ĐKHP)** tại Trường ĐH Giao thông Vận tải TP.HCM (UTH):\n"
+                "- **Thời gian & thông báo**: Thực hiện theo thông báo mở cổng từng học kỳ của **Phòng Đào tạo**.\n"
+                "- **3 hình thức đăng ký**: **Học mới**, **Học lại** (môn điểm F để thay điểm cũ), **Học cải thiện** (nâng CPA).\n"
+                "- **Giới hạn tín chỉ**: Tối đa **24 tín chỉ/học kỳ** chính; kiểm tra học phần tiên quyết và tránh trùng lịch."
+            ),
+            "action": {
+                "type": "OPEN_VIEW",
+                "target": "course-registration",
+                "label": "📝 Mở Đăng ký học phần",
+                "icon": "ClipboardList",
+                "description": "Mở cổng đăng ký học phần trực tuyến UTH"
+            }
         }
 
     return None

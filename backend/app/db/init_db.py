@@ -10,9 +10,72 @@ from backend.app.models.user import User, StudentProfile
 from backend.app.models.knowledge import KnowledgeDocument
 from backend.app.db.seed_20_students import seed_database
 
+def ensure_student_profile_columns():
+    """Đảm bảo các cột mở rộng trên student_profiles tồn tại (chỉ chạy ALTER TABLE nếu thiếu)."""
+    with engine.connect() as conn:
+        try:
+            if is_postgres:
+                existing = {
+                    row[0]
+                    for row in conn.execute(
+                        text(
+                            "SELECT column_name FROM information_schema.columns "
+                            "WHERE table_name = 'student_profiles';"
+                        )
+                    ).fetchall()
+                }
+                alter_stmts = []
+                if 'birth_place' not in existing:
+                    alter_stmts.append("ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS birth_place VARCHAR(100) DEFAULT 'TP. Hồ Chí Minh';")
+                if 'education_level' not in existing:
+                    alter_stmts.append("ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS education_level VARCHAR(50) DEFAULT 'Đại học - chính quy';")
+                if 'specialization' not in existing:
+                    alter_stmts.append("ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS specialization VARCHAR(100) DEFAULT 'Công nghệ thông tin';")
+                if 'assignments' not in existing:
+                    alter_stmts.append("ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS assignments JSONB DEFAULT '[]'::jsonb;")
+                for stmt in alter_stmts:
+                    conn.execute(text(stmt))
+                if alter_stmts:
+                    conn.commit()
+            else:
+                cols = {row[1] for row in conn.execute(text("PRAGMA table_info(student_profiles);")).fetchall()}
+                added = False
+                if 'birth_place' not in cols:
+                    conn.execute(text("ALTER TABLE student_profiles ADD COLUMN birth_place VARCHAR(100) DEFAULT 'TP. Hồ Chí Minh';"))
+                    added = True
+                if 'education_level' not in cols:
+                    conn.execute(text("ALTER TABLE student_profiles ADD COLUMN education_level VARCHAR(50) DEFAULT 'Đại học - chính quy';"))
+                    added = True
+                if 'specialization' not in cols:
+                    conn.execute(text("ALTER TABLE student_profiles ADD COLUMN specialization VARCHAR(100) DEFAULT 'Công nghệ thông tin';"))
+                    added = True
+                if 'assignments' not in cols:
+                    conn.execute(text("ALTER TABLE student_profiles ADD COLUMN assignments JSON DEFAULT '[]';"))
+                    added = True
+                if added:
+                    conn.commit()
+        except Exception as e:
+            print(f"ℹ️ Kiểm tra cột mở rộng student_profiles: {e}")
+
+
 def init_database():
     """Tạo bảng và nạp 20 sinh viên mẫu + 1 Admin ban đầu."""
     print(f"🔌 Đang kết nối cơ sở dữ liệu: [{db_engine_type}]")
+
+    # Fast-path: nếu bảng, cột mở rộng và dữ liệu 20 SV + Admin đã sẵn sàng thì bỏ qua DDL thừa khi cold-start
+    db_fast = SessionLocal()
+    try:
+        ensure_student_profile_columns()
+        student_count = db_fast.query(StudentProfile).count()
+        admin_exists = db_fast.query(User).filter_by(username="admin").first()
+        kb_exists = db_fast.query(KnowledgeDocument).first()
+        if student_count == 20 and admin_exists and kb_exists:
+            print(f"⚡ CSDL ({db_engine_type}) đã sẵn sàng (20 SV + Admin + Tri thức). Bỏ qua DDL cold-start.")
+            return
+    except Exception:
+        pass
+    finally:
+        db_fast.close()
 
     # Nếu đang dùng PostgreSQL / Neon.tech, cố gắng kích hoạt pgvector extension
     if is_postgres:
@@ -26,28 +89,7 @@ def init_database():
             print(f"ℹ️ Kiểm tra extension pgvector: {e}")
 
     Base.metadata.create_all(bind=engine)
-
-    # Đảm bảo các cột mở rộng (assignments, birth_place, specialization, education_level) luôn tồn tại
-    with engine.connect() as conn:
-        try:
-            if is_postgres:
-                conn.execute(text("ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS birth_place VARCHAR(100) DEFAULT 'TP. Hồ Chí Minh';"))
-                conn.execute(text("ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS education_level VARCHAR(50) DEFAULT 'Đại học - chính quy';"))
-                conn.execute(text("ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS specialization VARCHAR(100) DEFAULT 'Công nghệ thông tin';"))
-                conn.execute(text("ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS assignments JSONB DEFAULT '[]'::jsonb;"))
-            else:
-                cols = [row[1] for row in conn.execute(text("PRAGMA table_info(student_profiles);")).fetchall()]
-                if 'birth_place' not in cols:
-                    conn.execute(text("ALTER TABLE student_profiles ADD COLUMN birth_place VARCHAR(100) DEFAULT 'TP. Hồ Chí Minh';"))
-                if 'education_level' not in cols:
-                    conn.execute(text("ALTER TABLE student_profiles ADD COLUMN education_level VARCHAR(50) DEFAULT 'Đại học - chính quy';"))
-                if 'specialization' not in cols:
-                    conn.execute(text("ALTER TABLE student_profiles ADD COLUMN specialization VARCHAR(100) DEFAULT 'Công nghệ thông tin';"))
-                if 'assignments' not in cols:
-                    conn.execute(text("ALTER TABLE student_profiles ADD COLUMN assignments JSON DEFAULT '[]';"))
-            conn.commit()
-        except Exception:
-            pass
+    ensure_student_profile_columns()
 
     # Tự động tạo các B-Tree Indexes phục vụ tối ưu hóa truy vấn quy mô lớn
     index_statements = [
@@ -82,42 +124,10 @@ def init_database():
             print(f"🚀 Đang đồng bộ CSDL ({db_engine_type}): Nạp 20 hồ sơ sinh viên UTH & 1 Admin...")
             seed_database()
 
-        # Nạp tri thức ban đầu nếu chưa có
+        # Nạp đầy đủ tri thức dự án & trường học UTH nếu chưa có
         if db.query(KnowledgeDocument).count() == 0:
-            initial_kbs = [
-                KnowledgeDocument(
-                    category="Thời khóa biểu",
-                    question="Lịch học trong tuần này của tôi như thế nào?",
-                    keywords="lịch học, thời khóa biểu, tuần này, hôm nay, tiết học, phòng học",
-                    answer="Hệ thống tự động đồng bộ lịch học cá nhân của từng sinh viên UTH từ CSDL đào tạo. Sinh viên có thể tra cứu theo từng ngày hoặc cả tuần.",
-                ),
-                KnowledgeDocument(
-                    category="Học vụ",
-                    question="Xem điểm GPA và kết quả học tập tích lũy hiện tại",
-                    keywords="gpa, cpa, điểm, kết quả, học tập, bảng điểm, xếp loại",
-                    answer="Điểm trung bình và kết quả học tập của sinh viên được tính theo cả 2 hệ thống: Thang điểm 10 và Thang điểm 4 (kèm quy chiếu điểm chữ A, B+, B, C+, C, D+, D, F).",
-                ),
-                KnowledgeDocument(
-                    category="Học phí",
-                    question="Tình trạng công nợ học phí của tôi ra sao?",
-                    keywords="học phí, công nợ, tiền học, thanh toán, biên lai, nợ phí",
-                    answer="Sinh viên có thể kiểm tra chi tiết: Tổng tiền học phí, số tiền được miễn giảm, số tiền đã đóng, số tiền còn nợ và tình trạng thanh toán.",
-                ),
-                KnowledgeDocument(
-                    category="Quy chế tín chỉ",
-                    question="Quy trình và điều kiện đăng ký học phần bổ sung",
-                    keywords="đăng ký, học phần, tín chỉ, mở lớp, rút môn, học lại, cải thiện",
-                    answer="Đợt đăng ký học phần bổ sung mở từ ngày 01 đến ngày 10 hàng tháng trên cổng Elearning. Sinh viên được đăng ký tối đa 24 tín chỉ/học kỳ.",
-                ),
-                KnowledgeDocument(
-                    category="Cơ sở & Phòng ban",
-                    question="Các cơ sở và phòng ban chức năng của trường UTH",
-                    keywords="cơ sở, địa chỉ, võ oanh, bình thạnh, thủ đức, tô ký, quận 12",
-                    answer="Trường Đại học Giao thông Vận tải TP.HCM có các cơ sở chính:\n- Cơ sở 1: Số 2 Võ Oanh, P.25, Bình Thạnh, TP.HCM.\n- Cơ sở 2: Số 10 Trương Văn Hải, P. Tăng Nhơn Phú B, TP. Thủ Đức.\n- Cơ sở 3: Số 70 Tô Ký, P. Tân Chánh Hiệp, Quận 12.",
-                ),
-            ]
-            db.add_all(initial_kbs)
-            db.commit()
+            from backend.app.db.seed_project_knowledge import seed_project_knowledge
+            seed_project_knowledge()
 
     except Exception as e:
         db.rollback()

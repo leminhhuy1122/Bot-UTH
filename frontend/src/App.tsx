@@ -2,7 +2,7 @@ import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ToastProvider } from './contexts/ToastContext';
 import { LoginView } from './components/auth/LoginView';
-import { DashboardView } from './components/portal/DashboardView';
+const DashboardView = lazy(() => import('./components/portal/DashboardView').then(m => ({ default: m.DashboardView })));
 const UthBotWidget = lazy(() => import('./components/chat/UthBotWidget').then(m => ({ default: m.UthBotWidget })));
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 

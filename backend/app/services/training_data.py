@@ -448,6 +448,75 @@ UTH_TRAINING_CORPUS = [
             "3. **Thời hạn sử dụng & Tra cứu thẻ**: Thẻ BHYT có giá trị sử dụng 12 tháng theo năm tài chính. Sinh viên cài đặt ứng dụng VssID để tra cứu và sử dụng hình ảnh thẻ BHYT điện tử khi đi khám chữa bệnh.\n"
             "- Hotline giải đáp: Phòng Công tác Sinh viên (Phòng A-104, Cơ sở 1 - ĐT: 028 3512 0783)."
         )
+    },
+    # ---------------- 9. TRI THỨC MỞ RỘNG DỰ ÁN & CỔNG SINH VIÊN UTH ----------------
+    {
+        "id": "uth-proj-overview",
+        "category": "Dự án & Hệ thống",
+        "title": "Tổng quan dự án Cổng Sinh Viên & Trợ Lý Ảo AI Agent UTH (HKDN 2026-2027)",
+        "keywords": ["dự án", "mục tiêu dự án", "học kỳ doanh nghiệp", "botuth", "uth assistant", "giới thiệu dự án"],
+        "content": (
+            "Dự án Cổng Sinh Viên & Trợ Lý Ảo AI Agent UTH (đề tài Học kỳ Doanh nghiệp HK1 2026-2027) được triển khai tại https://botuth.xyz "
+            "và Backend API https://bot-uth.onrender.com (/docs). Hệ thống giúp sinh viên và phụ huynh UTH tra cứu 24/7 điểm GPA/CPA, tiến độ tín chỉ, "
+            "thời khóa biểu, công nợ học phí, bài tập Elearning và quy chế đào tạo."
+        )
+    },
+    {
+        "id": "uth-proj-techstack",
+        "category": "Dự án & Hệ thống",
+        "title": "Công nghệ (Tech Stack) và tối ưu hiệu năng của dự án UTH",
+        "keywords": ["tech stack", "công nghệ", "react", "fastapi", "neon", "postgresql", "typescript", "vite", "tối ưu tốc độ"],
+        "content": (
+            "Frontend sử dụng React 19, TypeScript, Tailwind CSS v4, Vite 8 (code-splitting lazy-load, chunk index ~50KB). "
+            "Backend sử dụng Python FastAPI, Uvicorn, SQLAlchemy 2.0, Pydantic v2, GZipMiddleware (nén 70-85%), kết nối Neon.tech PostgreSQL (pgvector) "
+            "với SQLite fallback. Bảo mật bằng Bcrypt + PyJWT HS256; AI sử dụng Google Gemini Streaming kết hợp Python NLP/RAG."
+        )
+    },
+    {
+        "id": "uth-proj-architecture-security",
+        "category": "Dự án & Hệ thống",
+        "title": "Kiến trúc AI Agent 5 tầng, phân quyền RBAC 4 vai trò và bảo mật",
+        "keywords": ["kiến trúc", "ai agent", "phân quyền", "rbac", "bảo mật", "ddos", "prompt injection", "idor", "pii"],
+        "content": (
+            "AI Copilot xử lý qua 5 tầng: (1) Lá chắn An ninh (IPSecurityShield 4 req/2s, Rate Limit 15-35 req/phút, Penalty Box 5 phút, Profanity Filter, Prompt Injection Guard, PII Guard), "
+            "(2) Personal Context Injection theo MSSV trong JWT, (3) Curated Engine & Fast Cache (<10ms), (4) Python NLP/RAG, (5) Gemini SSE Streaming + Action Cards 1-chạm. "
+            "Hệ thống phân quyền 4 vai trò: Guest, Student, Parent (chỉ đọc qua MSSV+Ngày sinh), Admin."
+        )
+    },
+    {
+        "id": "uth-proj-database",
+        "category": "Dự án & Hệ thống",
+        "title": "Cấu trúc Cơ sở dữ liệu 6 bảng và 20 tài khoản sinh viên mẫu",
+        "keywords": ["cơ sở dữ liệu", "database", "schema", "bảng", "student_profiles", "knowledge_documents", "tài khoản demo"],
+        "content": (
+            "CSDL gồm 6 bảng: users, student_profiles, knowledge_documents, audit_logs, conversations, messages kèm 11 B-Tree indexes. "
+            "Có sẵn 1 tài khoản Admin (admin / Admin@123) và 20 tài khoản sinh viên khác biệt hoàn toàn từ 056205001234 (mật khẩu 123456 hoặc ngày sinh) "
+            "phân hóa đầy đủ môn đạt/chưa đạt, học phí, miễn giảm, công nợ, lịch học 3 cơ sở và bài tập kích hoạt/ẩn máy bay nhắc deadline."
+        )
+    },
+    {
+        "id": "uth-portal-services-notifications",
+        "category": "Cổng Sinh viên UTH",
+        "title": "10 Dịch vụ trực tuyến và 4 Thông báo học vụ HK1 2026-2027 trên Cổng UTH",
+        "keywords": ["10 dịch vụ", "dịch vụ sinh viên", "thông báo mới nhất", "thi giữa kỳ", "khảo sát", "học bổng uth talent"],
+        "content": (
+            "10 dịch vụ cổng UTH: Đào tạo trực tuyến, Hỗ trợ trực tuyến, Cập nhật thông tin, Cổng thanh toán trực tuyến, Dịch vụ sinh viên, "
+            "Chương trình khung, Đăng ký học phần, Đăng ký môn học điều kiện, Tra cứu công nợ, Đăng ký xét tốt nghiệp. "
+            "4 thông báo mới nhất HK1 2026-2027: Hạn nộp học phí 15/11/2026; Lịch thi giữa kỳ đợt 1 CNTT & Khảo sát giảng dạy trước 05/11/2026; "
+            "Ngày hội Việc làm & 50 suất học bổng UTH Talent tại Hội trường A Cơ sở 1."
+        )
+    },
+    {
+        "id": "uth-portal-curriculum-fees",
+        "category": "Chương trình đào tạo",
+        "title": "Chương trình khung 9 học kỳ, môn tiên quyết, 5 khoản học phí khác và 6 Khoa UTH",
+        "keywords": ["chương trình khung", "môn tiên quyết", "5 khoản", "học phí khác", "tvs90", "turnitin", "bhtn", "shct", "6 khoa", "các khoa"],
+        "content": (
+            "Chương trình khung CNTT gồm 9 học kỳ (120 TC chuẩn khung: 69 TC bắt buộc + 51 TC tự chọn; HK9 là Học kỳ doanh nghiệp 12 TC; toàn khóa kỹ sư 145-150 TC). "
+            "Tiên quyết tiêu biểu: Giải tích 1 -> Giải tích 2; Nhập môn lập trình -> Kỹ thuật lập trình -> Lập trình Web; Đại số -> Cấu trúc rời rạc. "
+            "5 khoản học phí khác: TVS90 (90.000đ), Turnitin (150.000đ), BHYT23 (850.500đ), BHTN (200.000đ), SHCT (150.000đ). "
+            "6 Khoa trong hệ thống: CNTT, Kinh tế vận tải & Logistics, Cơ khí, Điện - Điện tử viễn thông, Hàng hải, Xây dựng giao thông."
+        )
     }
 
 ]

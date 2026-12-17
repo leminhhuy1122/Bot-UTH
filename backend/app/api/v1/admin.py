@@ -9,7 +9,7 @@ import platform
 import psutil
 from datetime import datetime
 from sqlalchemy.orm import Session, load_only
-from sqlalchemy import func, text
+from sqlalchemy import func, text, case
 from sqlalchemy.exc import IntegrityError
 from backend.app.db.session import get_db, engine, db_engine_type, is_postgres
 from backend.app.models.user import User, StudentProfile
@@ -37,7 +37,9 @@ from backend.app.services.nlp_engine import (
 )
 from backend.app.services.training_data import UTH_TRAINING_CORPUS
 from backend.app.services.gemini_ai import is_gemini_available, CANDIDATE_MODELS, generate_response
+import re
 from backend.app.db.seed_20_students import generate_courses_grades, generate_weekly_schedule
+from backend.app.db.seed_student_assignments import parse_or_generate_assignments
 
 router = APIRouter(prefix="/admin", tags=["Admin Bot & Portal Studio"])
 security_scheme = HTTPBearer(auto_error=False)
@@ -153,12 +155,13 @@ def reload_knowledge_cache(db: Session) -> int:
         if docs:
             new_kb = []
             for d in docs:
+                clean_ans = re.sub(r'(?:\r?\n\s*#{1,6}\s*)+$', '', d.answer or '').strip()
                 new_kb.append({
                     "id": d.id,
                     "category": d.category,
                     "question": d.question,
                     "keywords": [k.strip() for k in (d.keywords or "").split(",") if k.strip()],
-                    "answer": d.answer,
+                    "answer": clean_ans,
                     "updatedAt": d.updated_at.strftime("%d/%m/%Y") if d.updated_at else "30/10/2026",
                     "isActive": d.is_active,
                 })
@@ -262,8 +265,7 @@ async def list_students(
                 StudentProfile.tuition_status,
                 StudentProfile.birth_place,
                 StudentProfile.education_level,
-                StudentProfile.specialization,
-                StudentProfile.assignments
+                StudentProfile.specialization
             )
         )
         .order_by(order_clause)
@@ -274,22 +276,6 @@ async def list_students(
     
     result = []
     for s in students:
-        asms = getattr(s, "assignments", None)
-        if isinstance(asms, str):
-            try:
-                asms = json.loads(asms)
-            except Exception:
-                asms = []
-        elif not isinstance(asms, list):
-            asms = []
-
-        if not asms:
-            try:
-                from backend.app.db.seed_student_assignments import generate_assignments_for_student
-                asms = generate_assignments_for_student(s)
-            except Exception:
-                asms = []
-
         result.append({
             "mssv": s.mssv,
             "name": s.full_name,
@@ -307,7 +293,7 @@ async def list_students(
             "birthPlace": getattr(s, "birth_place", None) or "TP. Hồ Chí Minh",
             "educationLevel": getattr(s, "education_level", None) or "Đại học - chính quy",
             "specialization": getattr(s, "specialization", None) or s.major or "Công nghệ thông tin",
-            "assignments": asms or [],
+            "assignments": [],
             "accumulatedCredits": s.accumulated_credits,
             "requiredCredits": s.required_credits,
             "trainingPoint": s.training_point,
@@ -385,21 +371,7 @@ async def get_student_detail(
         except Exception:
             db.rollback()
 
-    asms = getattr(student, "assignments", None)
-    if isinstance(asms, str):
-        try:
-            asms = json.loads(asms)
-        except Exception:
-            asms = []
-    elif not isinstance(asms, list):
-        asms = []
-
-    if not asms:
-        try:
-            from backend.app.db.seed_student_assignments import generate_assignments_for_student
-            asms = generate_assignments_for_student(student)
-        except Exception:
-            asms = []
+    asms = parse_or_generate_assignments(student)
 
     return {
         "success": True,
@@ -603,6 +575,7 @@ async def create_student(
     )
     db.add(profile)
     db.commit()
+    _invalidate_stats_cache()
 
     return {
         "success": True,
@@ -711,6 +684,12 @@ async def update_student(
         user.password_hash = hash_password(req.password)
 
     db.commit()
+    _invalidate_stats_cache()
+    try:
+        from backend.app.api.v1.chat import invalidate_student_cache
+        invalidate_student_cache(profile.mssv)
+    except Exception:
+        pass
 
     return {
         "success": True,
@@ -759,6 +738,12 @@ async def delete_student(
     if user:
         db.delete(user)
     db.commit()
+    _invalidate_stats_cache()
+    try:
+        from backend.app.api.v1.chat import invalidate_student_cache
+        invalidate_student_cache(mssv)
+    except Exception:
+        pass
 
     return {
         "success": True,
@@ -944,6 +929,7 @@ async def batch_upsert_students(
             continue
 
     db.commit()
+    _invalidate_stats_cache()
 
     return {
         "success": True,
@@ -955,25 +941,45 @@ async def batch_upsert_students(
     }
 
 # ----------------- 2. BẢNG THỐNG KÊ (ADMIN OVERVIEW STATS) -----------------
+_stats_cache: Dict[str, Any] = {"data": None, "expires_at": 0.0}
+_STATS_CACHE_TTL = 30.0
+
+
+def _invalidate_stats_cache():
+    _stats_cache["data"] = None
+    _stats_cache["expires_at"] = 0.0
+
 
 @router.get("/stats")
 async def get_dashboard_stats(
     db: Session = Depends(get_db),
     admin: User = Depends(get_current_admin)
 ):
-    """Lấy số liệu thống kê tổng quan cho trang Dashboard Admin thông qua SQL Aggregates siêu nhanh."""
-    total_students = db.query(func.count(StudentProfile.id)).scalar() or 0
-    debt_students = db.query(func.count(StudentProfile.id)).filter(StudentProfile.debt_amount > 0).scalar() or 0
-    total_debt = float(db.query(func.coalesce(func.sum(StudentProfile.debt_amount), 0.0)).scalar() or 0.0)
-    avg_gpa4 = round(float(db.query(func.coalesce(func.avg(StudentProfile.gpa4), 0.0)).scalar() or 0.0), 2)
-    avg_tp = round(float(db.query(func.coalesce(func.avg(StudentProfile.training_point), 0.0)).scalar() or 0.0), 1)
+    """Lấy số liệu thống kê tổng quan cho trang Dashboard Admin qua 1 câu SQL Aggregate + Cache 30s."""
+    now = time.time()
+    if _stats_cache["data"] is not None and now < _stats_cache["expires_at"]:
+        return _stats_cache["data"]
+
+    agg_row = db.query(
+        func.count(StudentProfile.id),
+        func.coalesce(func.sum(case((StudentProfile.debt_amount > 0, 1), else_=0)), 0),
+        func.coalesce(func.sum(StudentProfile.debt_amount), 0.0),
+        func.coalesce(func.avg(StudentProfile.gpa4), 0.0),
+        func.coalesce(func.avg(StudentProfile.training_point), 0.0),
+    ).one()
+
+    total_students = int(agg_row[0] or 0)
+    debt_students = int(agg_row[1] or 0)
+    total_debt = float(agg_row[2] or 0.0)
+    avg_gpa4 = round(float(agg_row[3] or 0.0), 2)
+    avg_tp = round(float(agg_row[4] or 0.0), 1)
 
     faculties_query = db.query(StudentProfile.faculty).distinct().filter(StudentProfile.faculty.isnot(None)).all()
     faculties = [f[0] for f in faculties_query if f[0]]
 
     kb_count = db.query(KnowledgeDocument).count()
 
-    return {
+    payload = {
         "success": True,
         "stats": {
             "totalStudents": total_students,
@@ -987,6 +993,9 @@ async def get_dashboard_stats(
             "facultiesList": faculties
         }
     }
+    _stats_cache["data"] = payload
+    _stats_cache["expires_at"] = now + _STATS_CACHE_TTL
+    return payload
 
 # ----------------- 3. CƠ SỞ TRI THỨC AI (KNOWLEDGE BASE) -----------------
 
@@ -1024,6 +1033,7 @@ async def create_knowledge_item(item: KnowledgeItemSchema, db: Session = Depends
     db.commit()
     db.refresh(doc)
     reload_knowledge_cache(db)
+    _invalidate_stats_cache()
     return {"success": True, "message": "Đã thêm tài liệu mới", "data": {"id": doc.id}}
 
 @router.put("/knowledge/{item_id}")
@@ -1048,6 +1058,7 @@ async def delete_knowledge_item(item_id: str, db: Session = Depends(get_db)):
     db.delete(doc)
     db.commit()
     reload_knowledge_cache(db)
+    _invalidate_stats_cache()
     return {"success": True, "message": "Đã xóa mục tri thức thành công."}
 
 class BatchKnowledgeItem(BaseModel):
@@ -1121,6 +1132,7 @@ async def batch_create_knowledge(payload: Union[List[BatchKnowledgeItem], BatchK
 
     db.commit()
     total_in_cache = reload_knowledge_cache(db)
+    _invalidate_stats_cache()
     bot_config["lastTrainedAt"] = time.strftime("%d/%m/%Y %H:%M:%S")
 
     return {

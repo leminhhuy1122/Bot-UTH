@@ -119,6 +119,7 @@ export interface ChatMessage {
     engine?: string;
     latencyMs?: number;
     action?: ChatAction;
+    isError?: boolean;
   };
 }
 

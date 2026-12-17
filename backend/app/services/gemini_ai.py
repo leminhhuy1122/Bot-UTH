@@ -98,12 +98,12 @@ openai_circuit_breaker = CircuitBreaker(failure_threshold=3, recovery_time_secon
 _response_cache: Dict[str, tuple] = {}
 CACHE_TTL_SECONDS = 180.0
 
-def _get_cache_key(prompt: str, role: str) -> str:
+def _get_cache_key(prompt: str, role: str, cache_scope: str = "general") -> str:
     norm = " ".join(prompt.strip().lower().split())
-    return hashlib.md5(f"{role}:{norm}".encode("utf-8")).hexdigest()
+    return hashlib.md5(f"{role}:{cache_scope}:{norm}".encode("utf-8")).hexdigest()
 
-def get_cached_response(prompt: str, role: str = "student") -> Optional[str]:
-    key = _get_cache_key(prompt, role)
+def get_cached_response(prompt: str, role: str = "student", cache_scope: str = "general") -> Optional[str]:
+    key = _get_cache_key(prompt, role, cache_scope)
     if key in _response_cache:
         timestamp, reply = _response_cache[key]
         if time.time() - timestamp < CACHE_TTL_SECONDS:
@@ -112,10 +112,10 @@ def get_cached_response(prompt: str, role: str = "student") -> Optional[str]:
         del _response_cache[key]
     return None
 
-def set_cached_response(prompt: str, reply: str, role: str = "student"):
+def set_cached_response(prompt: str, reply: str, role: str = "student", cache_scope: str = "general"):
     if not reply or len(reply.strip()) < 10:
         return
-    key = _get_cache_key(prompt, role)
+    key = _get_cache_key(prompt, role, cache_scope)
     # Giới hạn kích thước cache tối đa 500 mục
     if len(_response_cache) > 500:
         oldest_key = min(_response_cache.keys(), key=lambda k: _response_cache[k][0])
@@ -127,29 +127,37 @@ def set_cached_response(prompt: str, reply: str, role: str = "student"):
 # ==============================================================================
 def _optimize_history(history: Optional[List[Dict[str, str]]]) -> List[Dict[str, str]]:
     """
-    Tối ưu hóa token lịch sử hội thoại:
-    - Chỉ lấy tối đa 3 tin nhắn gần nhất (history[-3:]).
-    - Cắt ngắn từng tin nhắn cũ không vượt quá 200 ký tự.
-    - Loại bỏ triệt để các tin nhắn rỗng hoặc khoảng trắng thừa.
-    Giúp giảm 70% - 85% số lượng input token gửi lên API!
+    Tối ưu hóa token lịch sử hội thoại cho trò chuyện dài:
+    - Giữ tối đa 6 tin nhắn sạch gần nhất (3 cặp hỏi-đáp).
+    - Cắt ngắn từng tin nhắn cũ tối đa 350 ký tự.
+    - Loại bỏ tin nhắn lỗi mạng, tin nhắn bị chặn bảo mật hoặc tin nhắn rỗng.
     """
     if not history:
         return []
-    
+
+    skip_markers = (
+        "kết nối ai đang tạm thời gián đoạn",
+        "vi phạm chính sách an toàn thông tin",
+        "vì lý do bảo mật thông tin sinh viên uth",
+        "ngôn từ của bạn chưa phù hợp",
+        "tấn công kỹ thuật",
+    )
+
     compacted = []
-    # Chỉ lấy tối đa 3 lượt hội thoại gần nhất
-    recent_history = history[-3:]
-    for item in recent_history:
+    for item in history[-(6 * 2):]:
         text = (item.get("text") or item.get("content") or "").strip()
-        if text:
-            # Cắt ngắn nếu tin nhắn cũ quá dài
-            truncated_text = text[:200] + "..." if len(text) > 200 else text
-            role = item.get("role", "user")
-            compacted.append({
-                "role": "assistant" if role in ["model", "assistant", "bot"] else "user",
-                "content": truncated_text
-            })
-    return compacted
+        if not text:
+            continue
+        lower_t = text.lower()
+        if any(m in lower_t for m in skip_markers):
+            continue
+        truncated_text = text[:350] + "..." if len(text) > 350 else text
+        role = item.get("role", "user")
+        compacted.append({
+            "role": "assistant" if role in ["model", "assistant", "bot"] else "user",
+            "content": truncated_text
+        })
+    return compacted[-6:]
 
 def _build_openai_payload(
     prompt: str,
@@ -191,19 +199,22 @@ async def generate_response(
     history: Optional[List[Dict[str, str]]] = None,
     temperature: float = 0.3,
     max_tokens: int = 220,
-    role: str = "student"
+    role: str = "student",
+    cache_scope: str = "general",
+    use_cache: bool = True
 ) -> Optional[str]:
     """
     Sinh câu trả lời với thứ tự ưu tiên thông minh:
-    1. Kiểm tra RAM Cache (0 Token).
+    1. Kiểm tra RAM Cache (0 Token, bỏ qua khi câu hỏi phụ thuộc ngữ cảnh follow-up).
     2. Gọi OpenAI GPT-4o-mini (Nếu có key và Circuit CLOSED).
     3. Tự động chuyển Google Gemini (Nếu OpenAI lỗi hoặc hết quota).
     4. Dự phòng Groq hoặc trả về None để Fallback nội bộ.
     """
-    # 1. Kiểm tra Zero-Token Cache trước tiên
-    cached = get_cached_response(prompt, role)
-    if cached:
-        return cached
+    # 1. Kiểm tra Zero-Token Cache trước tiên (chỉ áp dụng cho câu hỏi độc lập)
+    if use_cache:
+        cached = get_cached_response(prompt, role, cache_scope)
+        if cached:
+            return cached
 
     # 2. Ưu tiên 1: OpenAI GPT-4o-mini
     if OPENAI_API_KEY and openai_circuit_breaker.can_execute():
@@ -222,7 +233,8 @@ async def generate_response(
                         reply = choices[0]["message"].get("content", "").strip()
                         if reply:
                             openai_circuit_breaker.record_success()
-                            set_cached_response(prompt, reply, role)
+                            if use_cache:
+                                set_cached_response(prompt, reply, role, cache_scope)
                             logger.info(f"[OpenAI GPT-4o-mini] Phản hồi thành công (Tokens: {data.get('usage', {}).get('total_tokens')})")
                             return reply
                 elif resp.status_code == 429:
@@ -260,7 +272,8 @@ async def generate_response(
                 resp = await asyncio.wait_for(loop.run_in_executor(None, _call_gemini), timeout=7.0)
                 if resp and resp.text:
                     reply = resp.text.strip()
-                    set_cached_response(prompt, reply, role)
+                    if use_cache:
+                        set_cached_response(prompt, reply, role, cache_scope)
                     logger.info(f"[Google Gemini ({model_name})] Phản hồi thành công dự phòng")
                     return reply
             except Exception as e:
@@ -278,21 +291,24 @@ async def generate_stream_response(
     history: Optional[List[Dict[str, str]]] = None,
     temperature: float = 0.3,
     max_tokens: int = 220,
-    role: str = "student"
+    role: str = "student",
+    cache_scope: str = "general",
+    use_cache: bool = True
 ) -> AsyncGenerator[str, None]:
     """
     Sinh câu trả lời dạng Streaming Server-Sent Events (SSE) thời gian thực.
     Tự động fallback mượt mà nếu có lỗi.
     """
-    # 1. Kiểm tra Cache trước
-    cached = get_cached_response(prompt, role)
-    if cached:
-        words = cached.split(" ")
-        for i, word in enumerate(words):
-            chunk = word + (" " if i < len(words) - 1 else "")
-            yield chunk
-            await asyncio.sleep(0.01)
-        return
+    # 1. Kiểm tra Cache trước (chỉ cho câu hỏi độc lập)
+    if use_cache:
+        cached = get_cached_response(prompt, role, cache_scope)
+        if cached:
+            words = cached.split(" ")
+            for i, word in enumerate(words):
+                chunk = word + (" " if i < len(words) - 1 else "")
+                yield chunk
+                await asyncio.sleep(0.01)
+            return
 
     full_accumulated = []
 
@@ -324,7 +340,8 @@ async def generate_stream_response(
                                 except Exception:
                                     continue
                         if full_accumulated:
-                            set_cached_response(prompt, "".join(full_accumulated), role)
+                            if use_cache:
+                                set_cached_response(prompt, "".join(full_accumulated), role, cache_scope)
                             return
                     elif response.status_code == 429:
                         openai_circuit_breaker.record_failure(is_quota_exceeded=True)
@@ -364,14 +381,15 @@ async def generate_stream_response(
                         yield chunk.text
                         await asyncio.sleep(0.005)
                 if has_yielded:
-                    set_cached_response(prompt, "".join(full_accumulated), role)
+                    if use_cache:
+                        set_cached_response(prompt, "".join(full_accumulated), role, cache_scope)
                     return
             except Exception as e:
                 logger.warning(f"[Gemini Stream] Thất bại với {model_name}: {e}")
                 continue
 
     # 4. Fallback cuối cùng nếu cả 2 provider cloud đều không yield được
-    fallback_reply = await generate_response(prompt, system_instruction, history, temperature, max_tokens, role)
+    fallback_reply = await generate_response(prompt, system_instruction, history, temperature, max_tokens, role, cache_scope, use_cache=use_cache)
     if fallback_reply:
         words = fallback_reply.split(" ")
         for i, word in enumerate(words):

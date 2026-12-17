@@ -10,8 +10,19 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { StudentProfile } from '../../types/uth';
-import studentsData from '../../data/students_seed.json';
 import { apiUrl } from '../../config/apiConfig';
+
+let cachedOfflineSeed: any[] | null = null;
+async function loadOfflineStudentsSeed(): Promise<any[]> {
+  if (cachedOfflineSeed) return cachedOfflineSeed;
+  try {
+    const mod = await import('../../data/students_seed.json');
+    cachedOfflineSeed = (mod.default || mod) as any[];
+    return cachedOfflineSeed;
+  } catch {
+    return [];
+  }
+}
 
 interface PaymentViewProps {
   currentStudent?: StudentProfile;
@@ -127,8 +138,9 @@ export const PaymentView: React.FC<PaymentViewProps> = React.memo(({
       console.warn('Backend tuition lookup failed, using offline fallback:', err);
     }
 
-    // 3. Fallback tìm kiếm trong cơ sở dữ liệu mẫu (students_seed.json)
-    const found = (studentsData as any[]).find((s: any) =>
+    // 3. Fallback tìm kiếm trong cơ sở dữ liệu mẫu (nạp động students_seed.json)
+    const studentsData = await loadOfflineStudentsSeed();
+    const found = studentsData.find((s: any) =>
       (s.mssv && s.mssv.toLowerCase() === cleanMssv.toLowerCase()) ||
       (s.phone && s.phone === cleanMssv) ||
       (s.email && s.email.toLowerCase().includes(cleanMssv.toLowerCase()))
@@ -207,8 +219,9 @@ export const PaymentView: React.FC<PaymentViewProps> = React.memo(({
       console.warn('Admission lookup API error, fallback:', err);
     }
 
-    // Fallback tra cứu từ dữ liệu sinh viên
-    const found = (studentsData as any[]).find((s: any) =>
+    // Fallback tra cứu từ dữ liệu sinh viên (nạp động students_seed.json)
+    const studentsData = await loadOfflineStudentsSeed();
+    const found = studentsData.find((s: any) =>
       s.mssv.toLowerCase() === id.toLowerCase() ||
       s.name.toLowerCase().includes(id.toLowerCase())
     );

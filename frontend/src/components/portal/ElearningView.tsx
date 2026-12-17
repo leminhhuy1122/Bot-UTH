@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Search, 
   ChevronDown, 
@@ -91,8 +91,7 @@ const PatternCard: React.FC<{ theme: string }> = ({ theme }) => {
 
 export const ElearningView: React.FC<ElearningViewProps> = ({
   student,
-  onBackToDashboard,
-  onOpenBotWithQuery
+  onAssignmentsChange
 }) => {
   const { showToast } = useToast();
   const [filterType, setFilterType] = useState<'all' | 'pending' | 'submitted'>('all');
@@ -103,6 +102,12 @@ export const ElearningView: React.FC<ElearningViewProps> = ({
   const [assignments, setAssignments] = useState<StudentAssignment[]>(() => {
     return student.assignments || [];
   });
+
+  useEffect(() => {
+    if (student.assignments) {
+      setAssignments(student.assignments);
+    }
+  }, [student.mssv, student.assignments]);
 
   // Modal nộp bài
   const [selectedAssignment, setSelectedAssignment] = useState<StudentAssignment | null>(null);

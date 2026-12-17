@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from backend.app.core.config import CORS_ORIGINS
 from backend.app.db.init_db import init_database
 from backend.app.api.v1.campus import router as campus_router
@@ -41,6 +42,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Nén phản hồi HTTP (giảm 70-85% dung lượng JSON payload qua mạng)
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 # Middleware gắn Security Headers bảo vệ ứng dụng
 @app.middleware("http")

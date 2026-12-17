@@ -249,8 +249,13 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
 
   const [messages, setMessages] = useState<ChatMessage[]>([getWelcomeMessage()]);
 
-  // Update welcome message when auth role changes
+  // Update welcome message when auth role changes and abort any active stream cleanly
   useEffect(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setIsLoading(false);
     setMessages([getWelcomeMessage()]);
   }, [role, session.parentStudent?.mssv, session.student?.mssv]);
 
@@ -372,22 +377,45 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
       }
     }
 
-    const history = messages
-      .filter((m) => !m.id.startsWith('msg-welcome') && m.text.trim())
+    const blockedIntents = new Set([
+      'IDOR_BLOCKED',
+      'ABUSE_BLOCKED',
+      'INJECTION_BLOCKED',
+      'PII_BLOCKED',
+      'RATE_LIMIT_EXCEEDED',
+      'TECHNICAL_ATTACK_BLOCKED',
+      'SECRET_EXFIL_BLOCKED',
+      'PRIVILEGE_ESCALATION_BLOCKED',
+    ]);
+    const cleanMessages: ChatMessage[] = [];
+    for (const m of messages) {
+      if (m.id.startsWith('msg-welcome') || !m.text.trim()) continue;
+      if (m.sender === 'bot' && (m.metadata?.isError || (m.metadata?.intent && blockedIntents.has(m.metadata.intent)))) {
+        if (cleanMessages.length > 0 && cleanMessages[cleanMessages.length - 1].sender === 'user') {
+          cleanMessages.pop();
+        }
+        continue;
+      }
+      cleanMessages.push(m);
+    }
+
+    const history = cleanMessages
+      .slice(-12)
       .map((m) => ({
         role: m.sender === 'user' ? 'user' : 'model',
         text: m.text,
       }));
 
-    // BẢO MẬT: Nếu là Khách, TUYỆT ĐỐI không gửi studentContext
-    const studentContext = isGuest
-      ? undefined
-      : {
-          name: student?.name || 'Nguyễn Văn A',
-          mssv: student?.mssv || '056205001234',
-          cohort: student?.cohort || '2023',
-          major: student?.major || 'Công nghệ thông tin',
-        };
+    // BẢO MẬT: Nếu là Khách hoặc chưa có MSSV hợp lệ, TUYỆT ĐỐI không gửi studentContext
+    const studentContext =
+      isGuest || !student?.mssv
+        ? undefined
+        : {
+            name: student.name || '',
+            mssv: student.mssv,
+            cohort: student.cohort || '2023',
+            major: student.major || 'Công nghệ thông tin',
+          };
 
     const abortCtrl = new AbortController();
     abortControllerRef.current = abortCtrl;
@@ -412,6 +440,16 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
           onDone: (metadata?: any) => {
             setIsLoading(false);
             abortControllerRef.current = null;
+            if (metadata?.stopped) {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === botMsgId
+                    ? { ...m, text: m.text || '*(Đã dừng phản hồi)*', metadata: { ...m.metadata, isError: !m.text } }
+                    : m
+                )
+              );
+              return;
+            }
             if (metadata?.intent) {
               setMessages((prev) =>
                 prev.map((m) => (m.id === botMsgId ? { ...m, metadata } : m))
@@ -423,9 +461,22 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
             setIsLoading(false);
             abortControllerRef.current = null;
 
+            if (err?.name === 'AbortError') {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === botMsgId
+                    ? { ...m, text: streamedText || '*(Đã dừng phản hồi)*', metadata: { ...m.metadata, isError: !streamedText } }
+                    : m
+                )
+              );
+              return;
+            }
+
             let fallbackText = streamedText;
             if (!fallbackText) {
-              if (isGuest) {
+              if ((err?.status === 429 || err?.status === 400) && err?.message) {
+                fallbackText = err.message;
+              } else if (isGuest) {
                 fallbackText = `Cảm ơn bạn đã quan tâm đến Trường Đại học Giao thông Vận tải TP.HCM (UTH).\nĐường truyền AI đang bận. Bạn có thể liên hệ trực tiếp Bộ phận Tuyển sinh UTH: **(028) 3899 2862** hoặc truy cập [tuyensinh.ut.edu.vn](https://tuyensinh.ut.edu.vn).`;
               } else if (isParent) {
                 fallbackText = `Kính chào Quý phụ huynh! Hệ thống kết nối AI đang gián đoạn. Quý phụ huynh có thể tra cứu thông tin học tập của con em trực tiếp trên bảng điều khiển hoặc liên hệ Văn phòng Khoa: **(028) 3899 2862 - Nhánh 104**.`;
@@ -435,7 +486,7 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
             }
 
             setMessages((prev) =>
-              prev.map((m) => (m.id === botMsgId ? { ...m, text: fallbackText } : m))
+              prev.map((m) => (m.id === botMsgId ? { ...m, text: fallbackText, metadata: { ...m.metadata, isError: true } } : m))
             );
           },
         },
@@ -601,9 +652,22 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
     if (msg.sender !== 'bot' || !msg.text) return null;
 
     const lower = msg.text.toLowerCase();
+    const intent = msg.metadata?.intent;
+    const engine = (msg.metadata?.engine || '').toLowerCase();
 
-    // BẢO VỆ CHỐNG NHẦM LẪN: Tuyệt đối không sinh nút hành động nếu là câu chào hoặc giới thiệu năng lực
+    // Tôn trọng quyết định không gắn Action Card từ Curated Engine
+    if (engine.includes('curated') && !msg.metadata?.action) {
+      return null;
+    }
+
+    // BẢO VỆ CHỐNG NHẦM LẪN: Tuyệt đối không sinh nút hành động cho lỗi kết nối, bảo mật, chào hoặc What-if
+    const blockedIntents = [
+      'IDOR_BLOCKED', 'INJECTION_BLOCKED', 'ABUSE_BLOCKED', 'PII_BLOCKED',
+      'RATE_LIMIT_EXCEEDED', 'BOT_CAPABILITIES', 'WHAT_IF_SIMULATION'
+    ];
     if (
+      (intent && blockedIntents.includes(intent)) ||
+      lower.includes('kết nối ai đang tạm thời gián đoạn') ||
       lower.includes('mình luôn sẵn sàng giải đáp') ||
       lower.includes('mình có thể hỗ trợ bạn') ||
       lower.includes('nghiệp vụ học vụ sau') ||
@@ -612,7 +676,10 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
       return null;
     }
 
-    if (lower.includes('thời khóa biểu chi tiết') || (lower.includes('lịch học') && lower.includes('tuần này')) || (lower.includes('phòng:') && lower.includes('giờ:'))) {
+    if (
+      (!intent || intent === 'SCHEDULE') &&
+      (lower.includes('thời khóa biểu chi tiết') || (lower.includes('lịch học') && lower.includes('tuần này')) || (lower.includes('phòng:') && lower.includes('giờ:')))
+    ) {
       return {
         type: 'OPEN_MODAL',
         target: 'schedule',
@@ -621,7 +688,10 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
         description: 'Xem chi tiết phòng học, tiết học và giảng viên tuần này'
       };
     }
-    if ((lower.includes('bài tập') && (lower.includes('elearning') || lower.includes('nộp bài') || lower.includes('hạn nộp') || lower.includes('máy bay')))) {
+    if (
+      (!intent || intent === 'ASSIGNMENTS') &&
+      (lower.includes('bài tập') && (lower.includes('elearning') || lower.includes('nộp bài') || lower.includes('hạn nộp') || lower.includes('máy bay')))
+    ) {
       return {
         type: 'OPEN_VIEW',
         target: 'elearning',
@@ -630,7 +700,10 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
         description: 'Mở danh sách bài tập để nộp bài hoặc xem nhận xét'
       };
     }
-    if (lower.includes('học phí') && (lower.includes('công nợ') || lower.includes('vietcombank') || lower.includes('thanh toán'))) {
+    if (
+      (!intent || intent === 'TUITION') &&
+      (lower.includes('học phí') && (lower.includes('công nợ') || lower.includes('vietcombank') || lower.includes('thanh toán')))
+    ) {
       return {
         type: 'OPEN_VIEW',
         target: 'payment',
@@ -639,7 +712,10 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
         description: 'Xem chi tiết hóa đơn học phí và chuyển khoản trực tuyến'
       };
     }
-    if (lower.includes('đăng ký học phần') || lower.includes('dkhp') || lower.includes('đăng ký môn')) {
+    if (
+      (!intent || intent === 'COURSE_REGISTRATION') &&
+      (lower.includes('đăng ký học phần') || lower.includes('dkhp') || lower.includes('đăng ký môn'))
+    ) {
       return {
         type: 'OPEN_VIEW',
         target: 'course-registration',
@@ -648,7 +724,10 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
         description: 'Đăng ký học phần và chọn lớp tín chỉ theo học kỳ'
       };
     }
-    if (lower.includes('chương trình khung') || lower.includes('chương trình đào tạo') || lower.includes('khung đào tạo')) {
+    if (
+      intent === 'CURRICULUM' ||
+      (!intent && (lower.includes('chương trình khung') || lower.includes('khung đào tạo')))
+    ) {
       return {
         type: 'OPEN_VIEW',
         target: 'curriculum',
@@ -657,7 +736,10 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
         description: 'Tra cứu chương trình khung và tiến độ tích lũy học phần'
       };
     }
-    if (lower.includes('bảo hiểm y tế') || lower.includes('bhyt') || lower.includes('tiền bảo hiểm')) {
+    if (
+      (!intent || intent === 'INSURANCE') &&
+      (lower.includes('bảo hiểm y tế') || lower.includes('bhyt') || lower.includes('tiền bảo hiểm'))
+    ) {
       return {
         type: 'OPEN_VIEW',
         target: 'payment',
@@ -680,9 +762,12 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
 
   // Formatting helper for rich text and lists
   const renderFormattedText = (raw: string) => {
-    const lines = raw.split('\n');
+    const safeRaw = raw.replace(/javascript\s*:/gi, '');
+    const lines = safeRaw.split('\n');
     return lines.map((line, idx) => {
-      const formattedLine = line.split(/(\*\*.*?\*\*|`.*?`)/g).map((part, i) => {
+      const isBullet = /^\s*[-+*]\s+/.test(line);
+      const displayLine = isBullet ? line.replace(/^\s*[-+*]\s+/, '') : line;
+      const formattedLine = displayLine.split(/(\*\*.*?\*\*|`.*?`)/g).map((part, i) => {
         if (part.startsWith('**') && part.endsWith('**')) {
           return <strong key={i} className="font-bold text-slate-900">{part.slice(2, -2)}</strong>;
         }
@@ -692,7 +777,7 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
         return part;
       });
 
-      if (line.trim().startsWith('- ') || line.trim().startsWith('+ ') || line.trim().startsWith('* ')) {
+      if (isBullet) {
         return (
           <li key={idx} className="ml-4 list-disc text-slate-700 my-1 leading-relaxed">
             {formattedLine}

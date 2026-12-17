@@ -1,11 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+import copy
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 from pydantic import BaseModel
 from backend.app.db.session import get_db
 from backend.app.models.user import User, StudentProfile
 from backend.app.core.security import decode_access_token
+from backend.app.db.seed_student_assignments import parse_or_generate_assignments
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 router = APIRouter(prefix="/student", tags=["Student Services (Protected)"])
@@ -65,62 +68,85 @@ def get_current_student(
         )
     return profile
 
-@router.get("/me")
-async def get_my_profile(student: StudentProfile = Depends(get_current_student)):
-    """Lấy thông tin lý lịch cá nhân và chỉ số học tập của sinh viên hiện tại."""
-    raw_asms = getattr(student, "assignments", None)
-    parsed_asms = []
-    if isinstance(raw_asms, str):
-        try:
-            parsed_asms = json.loads(raw_asms)
-        except Exception:
-            parsed_asms = []
-    elif isinstance(raw_asms, list):
-        parsed_asms = raw_asms
+def _build_student_profile_payload(student: StudentProfile, parsed_asms: list) -> Dict[str, Any]:
+    """Đóng gói hồ sơ sinh viên chuẩn hóa từ StudentProfile."""
+    return {
+        "mssv": student.mssv,
+        "name": student.full_name,
+        "cohort": student.cohort,
+        "gender": student.gender or "Nam",
+        "birthDate": student.birth_date or "15/08/2005",
+        "birthPlace": getattr(student, "birth_place", None) or "TP. Hồ Chí Minh",
+        "educationLevel": getattr(student, "education_level", None) or "Đại học - chính quy",
+        "trainingType": student.training_type or "Chất lượng cao",
+        "faculty": student.faculty or "Công nghệ thông tin",
+        "major": student.major or "Công nghệ thông tin",
+        "specialization": getattr(student, "specialization", None) or student.major or "Công nghệ thông tin",
+        "avatarUrl": student.avatar_url or "/student_avatar_ai.svg",
+        "email": student.email or f"{student.mssv}@ut.edu.vn",
+        "phone": student.phone or "0912 345 678",
+        "classId": student.class_id or "CN23CLC01",
+        "status": student.status or "Đang học",
+        "gpa10": student.gpa10,
+        "gpa4": student.gpa4,
+        "cpa4": student.cpa4,
+        "ranking": student.ranking or "Giỏi",
+        "accumulatedCredits": student.accumulated_credits,
+        "requiredCredits": student.required_credits or 145,
+        "totalCreditsRequired": student.required_credits or 145,
+        "trainingPoint": student.training_point or 85,
+        "debtAmount": student.debt_amount,
+        "paidAmount": student.paid_amount,
+        "totalTuition": student.total_tuition,
+        "discountAmount": student.discount_amount or 0,
+        "amountToPay": student.amount_to_pay or student.total_tuition,
+        "tuitionStatus": student.tuition_status or "Đã hoàn thành",
+        "registeredCourses": student.registered_courses or [],
+        "upcomingCourses": student.upcoming_courses or [],
+        "assignments": parsed_asms,
+        "otherFees": (student.extra_data or {}).get("otherFees", []),
+    }
 
-    if not parsed_asms:
-        try:
-            from backend.app.db.seed_student_assignments import generate_assignments_for_student
-            parsed_asms = generate_assignments_for_student(student)
-        except Exception:
-            parsed_asms = []
 
+@router.get("/dashboard")
+async def get_my_dashboard(student: StudentProfile = Depends(get_current_student)):
+    """Endpoint gộp: trả về toàn bộ hồ sơ, lịch học, bảng điểm, bài tập & học phí khác trong 1 query duy nhất."""
+    parsed_asms = parse_or_generate_assignments(student)
+    schedule_list = student.schedule or []
+    semesters_list = student.semesters_grades or []
+    other_fees = (student.extra_data or {}).get("otherFees", [])
+    summary = {
+        "gpa10": student.gpa10,
+        "gpa4": student.gpa4,
+        "cpa4": student.cpa4,
+        "ranking": student.ranking or "Giỏi",
+        "accumulatedCredits": student.accumulated_credits,
+        "totalCreditsRequired": student.required_credits or 145,
+        "trainingPoint": student.training_point or 85,
+    }
     return {
         "success": True,
         "data": {
-            "mssv": student.mssv,
-            "name": student.full_name,
-            "cohort": student.cohort,
-            "gender": student.gender or "Nam",
-            "birthDate": student.birth_date or "15/08/2005",
-            "birthPlace": getattr(student, "birth_place", None) or "TP. Hồ Chí Minh",
-            "educationLevel": getattr(student, "education_level", None) or "Đại học - chính quy",
-            "trainingType": student.training_type or "Chất lượng cao",
-            "faculty": student.faculty or "Công nghệ thông tin",
-            "major": student.major or "Công nghệ thông tin",
-            "specialization": getattr(student, "specialization", None) or student.major or "Công nghệ thông tin",
-            "avatarUrl": student.avatar_url or "/student_avatar_ai.svg",
-            "email": student.email or f"{student.mssv}@ut.edu.vn",
-            "phone": student.phone or "0912 345 678",
-            "classId": student.class_id or "CN23CLC01",
-            "status": student.status or "Đang học",
-            "gpa10": student.gpa10,
-            "gpa4": student.gpa4,
-            "cpa4": student.cpa4,
-            "ranking": student.ranking or "Giỏi",
-            "accumulatedCredits": student.accumulated_credits,
-            "requiredCredits": student.required_credits or 145,
-            "totalCreditsRequired": student.required_credits or 145,
-            "trainingPoint": student.training_point or 85,
-            "debtAmount": student.debt_amount,
-            "paidAmount": student.paid_amount,
-            "totalTuition": student.total_tuition,
-            "tuitionStatus": student.tuition_status or "Đã hoàn thành",
-            "registeredCourses": student.registered_courses or [],
-            "upcomingCourses": student.upcoming_courses or [],
+            "profile": _build_student_profile_payload(student, parsed_asms),
+            "schedule": schedule_list,
+            "grades": {
+                "summary": summary,
+                "semesters": semesters_list,
+            },
             "assignments": parsed_asms,
-            "otherFees": (student.extra_data or {}).get("otherFees", [])
-        }
+            "otherFees": other_fees,
+        },
+    }
+
+
+@router.get("/me")
+async def get_my_profile(student: StudentProfile = Depends(get_current_student)):
+    """Lấy thông tin lý lịch cá nhân và chỉ số học tập của sinh viên hiện tại."""
+    parsed_asms = parse_or_generate_assignments(student)
+
+    return {
+        "success": True,
+        "data": _build_student_profile_payload(student, parsed_asms),
     }
 
 @router.get("/schedule")
@@ -153,6 +179,8 @@ async def get_my_grades(student: StudentProfile = Depends(get_current_student)):
 @router.get("/tuition")
 async def get_my_tuition(student: StudentProfile = Depends(get_current_student)):
     """Lấy dữ liệu công nợ và lịch sử thanh toán học phí."""
+    extra = student.extra_data or {}
+    default_pay_date = "15/09/2026" if (student.paid_amount or 0) > 0 else "Chưa thanh toán"
     return {
         "success": True,
         "mssv": student.mssv,
@@ -166,11 +194,11 @@ async def get_my_tuition(student: StudentProfile = Depends(get_current_student))
             "amountToPay": student.amount_to_pay,
             "paidAmount": student.paid_amount,
             "remainingDebt": student.debt_amount,
-            "paymentDate": "15/09/2026" if student.paid_amount > 0 else "Chưa thanh toán",
-            "paymentMethod": "Cổng VNPay - Vietcombank",
+            "paymentDate": extra.get("paymentDate") or default_pay_date,
+            "paymentMethod": extra.get("paymentMethod") or "Cổng VNPay - Vietcombank",
             "receiptNumber": f"UTH-BL-2026-{student.mssv[-6:]}"
         },
-        "otherFees": (student.extra_data or {}).get("otherFees", [])
+        "otherFees": extra.get("otherFees", [])
     }
 
 class SubmitAssignmentRequest(BaseModel):
@@ -180,21 +208,7 @@ class SubmitAssignmentRequest(BaseModel):
 @router.get("/assignments")
 async def get_my_assignments(student: StudentProfile = Depends(get_current_student)):
     """Lấy danh sách các khóa học và bài tập trực tuyến (Elearning UTH) của sinh viên."""
-    asms = getattr(student, "assignments", None)
-    if isinstance(asms, str):
-        try:
-            asms = json.loads(asms)
-        except Exception:
-            asms = []
-    elif not isinstance(asms, list):
-        asms = []
-
-    if not asms:
-        try:
-            from backend.app.db.seed_student_assignments import generate_assignments_for_student
-            asms = generate_assignments_for_student(student)
-        except Exception:
-            asms = []
+    asms = parse_or_generate_assignments(student)
 
     return {
         "success": True,
@@ -211,7 +225,7 @@ async def submit_assignment(
     db: Session = Depends(get_db)
 ):
     """Nộp bài tập trực tuyến trên Elearning UTH."""
-    current_assignments = list(student.assignments or [])
+    current_assignments = copy.deepcopy(parse_or_generate_assignments(student))
     found = False
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
     
@@ -234,7 +248,13 @@ async def submit_assignment(
         )
 
     student.assignments = current_assignments
+    flag_modified(student, "assignments")
     db.commit()
+    try:
+        from backend.app.api.v1.chat import invalidate_student_cache
+        invalidate_student_cache(student.mssv)
+    except Exception:
+        pass
 
     return {
         "success": True,

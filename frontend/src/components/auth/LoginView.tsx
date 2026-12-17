@@ -29,6 +29,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [errorMessage, setErrorMessage] = useState('');
   const [bgLoaded, setBgLoaded] = useState(false);
 
+  const prefetchDashboard = () => {
+    import('../portal/DashboardView').catch(() => {});
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!username.trim()) {
@@ -230,6 +234,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting}
+                onMouseEnter={prefetchDashboard}
+                onFocus={prefetchDashboard}
                 className="w-full sm:w-auto px-6 py-2.5 bg-[#008272] hover:bg-[#007062] active:bg-[#005e52] disabled:opacity-70 text-white text-sm font-medium rounded-lg shadow-xs transition-colors cursor-pointer"
               >
                 {isSubmitting ? 'Đang xác thực...' : 'Đăng nhập'}

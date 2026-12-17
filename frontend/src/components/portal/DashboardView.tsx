@@ -1,8 +1,3 @@
-import { CourseRegistrationView } from './CourseRegistrationView';
-import { CurriculumView } from './CurriculumView';
-import { MobileBottomNav } from './MobileBottomNav';
-import { MobileMetricCards2x2 } from './MobileMetricCards2x2';
-import { MobileStudentCompactBar } from './MobileStudentCompactBar';
 import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
 import { Header } from './Header';
 import { StudentInfoCard } from './StudentInfoCard';
@@ -10,8 +5,13 @@ import { MonthCalendar } from './MonthCalendar';
 import { StatCards } from './StatCards';
 import { ServiceGrid } from './ServiceGrid';
 import { AcademicResults } from './AcademicResults';
-import { CalendarView } from './CalendarView';
-import { NoteDetailView } from './NoteDetailView';
+import { MobileBottomNav } from './MobileBottomNav';
+import { MobileMetricCards2x2 } from './MobileMetricCards2x2';
+import { MobileStudentCompactBar } from './MobileStudentCompactBar';
+const CalendarView = lazy(() => import('./CalendarView').then(m => ({ default: m.CalendarView })));
+const NoteDetailView = lazy(() => import('./NoteDetailView').then(m => ({ default: m.NoteDetailView })));
+const CourseRegistrationView = lazy(() => import('./CourseRegistrationView').then(m => ({ default: m.CourseRegistrationView })));
+const CurriculumView = lazy(() => import('./CurriculumView').then(m => ({ default: m.CurriculumView })));
 const PaymentView = lazy(() => import('./PaymentView').then(m => ({ default: m.PaymentView })));
 const DebtLookupView = lazy(() => import('./DebtLookupView').then(m => ({ default: m.DebtLookupView })));
 const ElearningView = lazy(() => import('./ElearningView').then(m => ({ default: m.ElearningView })));
@@ -31,7 +31,7 @@ import {
 import { initialMockNotifications } from '../../data/mockNotifications';
 import { ServiceItem, ScheduleEvent, SemesterData, StudentProfile, AppNotification } from '../../types/uth';
 import { useAuth } from '../../contexts/AuthContext';
-import { getStudentSchedule, getStudentGrades, getStudentProfile } from '../../services/studentService';
+import { getStudentDashboard } from '../../services/studentService';
 import { DashboardSkeleton } from '../common/Skeleton';
 
 interface DashboardViewProps {
@@ -62,8 +62,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return 'dashboard';
   });
 
-  const [events, setEvents] = useState<ScheduleEvent[]>(monthScheduleEvents);
-  const [semesters, setSemesters] = useState<SemesterData[]>(semestersData);
+  const [events, setEvents] = useState<ScheduleEvent[]>(() =>
+    session.student?.schedule && session.student.schedule.length > 0
+      ? session.student.schedule
+      : monthScheduleEvents
+  );
+  const [semesters, setSemesters] = useState<SemesterData[]>(() =>
+    session.student?.semestersGrades && session.student.semestersGrades.length > 0
+      ? (session.student.semestersGrades as SemesterData[])
+      : semestersData
+  );
   const [isCardModalOpen, setIsCardModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [selectedFilterDate, setSelectedFilterDate] = useState<string | undefined>();
@@ -106,12 +114,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   // Hiển thị ngay nếu đã có session.student, fetch ngầm để revalidate (SWR Pattern - 0ms delay)
   const [isLoadingDashboard, setIsLoadingDashboard] = useState(!session.student);
 
-  // Đồng bộ student & schedule từ session khi thay đổi
+  // Đồng bộ student, schedule & semesters từ session khi thay đổi (hiển thị tức thì 0ms)
   useEffect(() => {
     if (session.student) {
       setCurrentStudent(session.student);
       if (session.student.schedule && session.student.schedule.length > 0) {
         setEvents(session.student.schedule);
+      }
+      if (session.student.semestersGrades && session.student.semestersGrades.length > 0) {
+        setSemesters(session.student.semestersGrades as SemesterData[]);
       }
     }
   }, [session.student]);
@@ -156,37 +167,50 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Tải dữ liệu thật từ Backend (Schedule, Grades, Profile mới nhất từ CSDL)
+  // Tải dữ liệu thật từ Backend qua 1 request gộp duy nhất (/student/dashboard)
+  // Bỏ qua refetch thừa nếu vừa đăng nhập xong (< 60s) và session đã có đủ lịch + điểm + bài tập
   useEffect(() => {
+    const hasFreshSession =
+      Boolean(session.student?.mssv) &&
+      Boolean(session.student?.schedule?.length) &&
+      Boolean(session.student?.semestersGrades?.length) &&
+      Boolean(session.student?.assignments?.length) &&
+      typeof session.fetchedAt === 'number' &&
+      Date.now() - session.fetchedAt < 60_000;
+
+    if (hasFreshSession) {
+      setIsLoadingDashboard(false);
+      return;
+    }
+
     let isMounted = true;
     if (!session.student) {
       setIsLoadingDashboard(true);
     }
 
-    Promise.all([
-      getStudentProfile(),
-      getStudentSchedule(), 
-      getStudentGrades()
-    ])
-      .then(([profData, schedData, gradesData]) => {
-        if (!isMounted) return;
+    getStudentDashboard()
+      .then((dash) => {
+        if (!isMounted || !dash) return;
+        const profData = dash.profile;
         if (profData && profData.mssv) {
           setCurrentStudent((prev) => ({
             ...prev,
             ...profData,
             avatarUrl: profData.avatarUrl || prev.avatarUrl,
           }));
-          updateStudentProfile(profData);
+          updateStudentProfile({
+            ...profData,
+            schedule: dash.schedule,
+            semestersGrades: dash.grades?.semesters,
+            assignments: dash.assignments,
+            otherFees: dash.otherFees,
+          });
         }
-        if (schedData && schedData.length > 0) {
-          setEvents(schedData);
-        } else if (profData && profData.schedule && profData.schedule.length > 0) {
-          setEvents(profData.schedule);
-        } else if (session.student?.schedule && session.student.schedule.length > 0) {
-          setEvents(session.student.schedule);
+        if (dash.schedule && dash.schedule.length > 0) {
+          setEvents(dash.schedule);
         }
-        if (gradesData && gradesData.semesters && gradesData.semesters.length > 0) {
-          setSemesters(gradesData.semesters);
+        if (dash.grades?.semesters && dash.grades.semesters.length > 0) {
+          setSemesters(dash.grades.semesters);
         }
       })
       .finally(() => {
@@ -440,36 +464,44 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Chuyển đổi giữa Trang chủ, Trang Thời khóa biểu tuần và Trang Thông báo / sự kiện (notedetail) */}
       {activeView === 'calendar' ? (
         <main className="flex-1 w-full py-4">
-          <CalendarView
-            events={events}
-            initialDate={selectedFilterDate}
-            onBackToDashboard={handleBackToDashboard}
-          />
+          <Suspense fallback={<DashboardSkeleton />}>
+            <CalendarView
+              events={events}
+              initialDate={selectedFilterDate}
+              onBackToDashboard={handleBackToDashboard}
+            />
+          </Suspense>
         </main>
       ) : activeView === 'notifications' ? (
         <main className="flex-1 w-full py-4 sm:py-6">
-          <NoteDetailView
-            student={currentStudent}
-            notifications={notifications}
-            unreadCount={unreadNotificationCount}
-            onMarkAllAsRead={handleMarkAllNotificationsRead}
-            onMarkAsRead={handleMarkNotificationRead}
-            onBackToDashboard={handleBackToDashboard}
-          />
+          <Suspense fallback={<DashboardSkeleton />}>
+            <NoteDetailView
+              student={currentStudent}
+              notifications={notifications}
+              unreadCount={unreadNotificationCount}
+              onMarkAllAsRead={handleMarkAllNotificationsRead}
+              onMarkAsRead={handleMarkNotificationRead}
+              onBackToDashboard={handleBackToDashboard}
+            />
+          </Suspense>
         </main>
       ) : activeView === 'payment' ? (
         <main className="flex-1 w-full">
-          <PaymentView
-            currentStudent={currentStudent}
-            onBackToDashboard={handleBackToDashboard}
-          />
+          <Suspense fallback={<DashboardSkeleton />}>
+            <PaymentView
+              currentStudent={currentStudent}
+              onBackToDashboard={handleBackToDashboard}
+            />
+          </Suspense>
         </main>
       ) : activeView === 'debt' ? (
         <main className="flex-1 w-full">
-          <DebtLookupView
-            currentStudent={currentStudent}
-            onBackToDashboard={handleBackToDashboard}
-          />
+          <Suspense fallback={<DashboardSkeleton />}>
+            <DebtLookupView
+              currentStudent={currentStudent}
+              onBackToDashboard={handleBackToDashboard}
+            />
+          </Suspense>
         </main>
       ) : activeView === 'elearning' ? (
         <main className="flex-1 w-full">
@@ -484,27 +516,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </main>
       ) : activeView === 'course-registration' ? (
         <main className="flex-1 w-full">
-          <CourseRegistrationView
-            onBackToDashboard={handleBackToDashboard}
-            studentName={currentStudent?.name}
-          />
+          <Suspense fallback={<DashboardSkeleton />}>
+            <CourseRegistrationView
+              onBackToDashboard={handleBackToDashboard}
+              studentName={currentStudent?.name}
+            />
+          </Suspense>
         </main>
       ) : activeView === 'curriculum' ? (
         <main className="flex-1 w-full">
-          <CurriculumView onBackToDashboard={handleBackToDashboard} />
+          <Suspense fallback={<DashboardSkeleton />}>
+            <CurriculumView onBackToDashboard={handleBackToDashboard} />
+          </Suspense>
         </main>
       ) : (
         <main className="flex-1 max-w-[1440px] w-full mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-24 sm:pb-16 space-y-4 sm:space-y-6">
           {/* 3D Airplane Deadline Notification chuẩn ảnh tham chiếu UTH */}
           {mostUrgentAssignment && (
-            <AirplaneNotification
-              mssv={currentStudent.mssv}
-              title={`${mostUrgentAssignment.courseName}: ${mostUrgentAssignment.title}`}
-              remainingDays={mostUrgentAssignment.daysLeft}
-              label="DEADLINE NHẮC NHỞ"
-              actionText="Bấm vào đây để làm bài & nộp ngay"
-              onClick={handleOpenElearning}
-            />
+            <Suspense fallback={null}>
+              <AirplaneNotification
+                mssv={currentStudent.mssv}
+                title={`${mostUrgentAssignment.courseName}: ${mostUrgentAssignment.title}`}
+                remainingDays={mostUrgentAssignment.daysLeft}
+                label="DEADLINE NHẮC NHỞ"
+                actionText="Bấm vào đây để làm bài & nộp ngay"
+                onClick={handleOpenElearning}
+              />
+            </Suspense>
           )}
           {isLoadingDashboard ? (
             <DashboardSkeleton />

@@ -105,7 +105,18 @@ export async function streamChatMessage(
     });
 
     if (!res.ok) {
-      throw new Error(`Máy chủ AI phản hồi mã lỗi: ${res.status}`);
+      let detail = `Máy chủ AI phản hồi mã lỗi: ${res.status}`;
+      try {
+        const errBody = await res.json();
+        if (errBody?.detail) {
+          detail = String(errBody.detail);
+        }
+      } catch {
+        // Bỏ qua nếu không parse được JSON lỗi
+      }
+      const err: any = new Error(detail);
+      err.status = res.status;
+      throw err;
     }
 
     const reader = res.body?.getReader();
