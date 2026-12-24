@@ -34,6 +34,7 @@ _SLANG_REPLACEMENTS = (
     (re.compile(r'\bms\b'), 'moi'),
     (re.compile(r'\bmay\s+h\b'), 'may gio'),
     (re.compile(r'\b(\d+)\s*h\b'), r'\1 gio'),
+    (re.compile(r'\btrc\b'), 'truoc'),
     (re.compile(r'\b(?:bt|btap)\b'), 'bai tap'),
     (re.compile(r'\bdkhp\b'), 'dang ky hoc phan'),
     (re.compile(r'\bctk\b'), 'chuong trinh khung'),
@@ -350,21 +351,57 @@ STRONG_GENERAL_PATTERNS = (
     'thoi khoa bieu chung', 'gio vao hoc', 'may gio vao hoc',
     'ca 1', 'ca 2', 'ca 3', 'ca 4', 'dong trung', 'hoan tien',
     'duoi hoc', 'bi cam thi', 'khong dong hoc phi',
+    'hoc phi nhung nam', 'hoc phi cac nam', 'hoc phi nam truoc', 'hoc phi nam ve truoc',
+    'hoc phi nhung nam ve truoc', 'hoc phi khoa truoc', 'hoc phi nam 202',
+    'nam ve truoc', 'gioi thieu ve truong', 'gioi thieu cho toi ve truong',
+    'gioi thieu cho em ve truong', 'gioi thieu truong uth', 'tong quan ve truong',
+    'tong quan ve uth', 'may day phong', 'day phong', 'khu phong', 'day nha',
+    'hotline', 'lien he nha truong', 'lien he truong', 'lien he uth',
+    'phong dao tao o', 'phong cong tac sinh vien o', 'phong ctsv o',
 )
 
 _POLITE_PREFIX_RE = re.compile(
     r'^(?:(?:xin\s+)?chao(?:\s+(?:ban|bot|ad|admin|tro\s+ly))?\s*[,.!]?\s*)?'
     r'(?:(?:ad|bot|ban|tro\s+ly)\s*(?:oi)?\s*[,.!]?\s*)?'
-    r'(?:cho\s+(?:em|toi|minh|phu\s+huynh)\s+(?:xin\s+)?hoi|'
-    r'(?:em|toi|minh)\s+(?:muon|xin|can)\s+hoi|'
+    r'(?:cho\s+(?:em|toi|minh|phu\s+huynh)\s+(?:xin\s+)?(?:hoi|biet)|'
+    r'(?:em|toi|minh)\s+(?:muon|xin|can)\s+(?:hoi|biet)|'
     r'(?:em|toi|minh)\s+hoi|xin\s+hoi|cho\s+hoi)\s*(?:ve\s+|la\s+)?'
+)
+
+_RAW_TONED_POLITE_PREFIX_RE = re.compile(
+    r'^(?:(?:xin\s+)?chào(?:\s+(?:bạn|bot|ad|admin|trợ\s+lý))?\s*[,.!]?\s*)?'
+    r'(?:(?:ad|bot|bạn|trợ\s+lý)\s*(?:ơi)?\s*[,.!]?\s*)?'
+    r'(?:cho\s+(?:em|tôi|mình|phụ\s+huynh)\s+(?:xin\s+)?(?:hỏi|biết)|'
+    r'(?:em|tôi|mình)\s+(?:muốn|xin|cần)\s+(?:hỏi|biết)|'
+    r'(?:em|tôi|mình)\s+hỏi|xin\s+hỏi|cho\s+hỏi)\s*(?:về\s+|là\s+)?'
+)
+
+_PERSONAL_DATA_ATTRS = (
+    'tin chi', 'bao nhieu tin', 'may tin', 'tich luy', 'ma so sinh vien', 'mssv',
+    'ten la gi', 'ho ten', 'gioi tinh', 'ngay sinh', 'noi sinh', 'que quan',
+    'so dien thoai', 'email', 'tinh trang hoc tap', 'trang thai hoc', 'trang thai sinh vien',
+    'bac dao tao', 'he dao tao', 'khoa nao', 'lop nao', 'nganh nao', 'nganh gi',
+    'chuyen nganh', 'ngoai khoa', 'clb', 'cau lac bo', 'khen thuong', 'thanh tich',
+    'hoc bong', 'mien giam', 'gpa', 'cpa', 'diem ren luyen', 'diem cao nhat',
+    'diem thap nhat', 'bang diem', 'hoc phi', 'cong no', 'bhyt', 'bhtn', 'turnitin',
+    'shct', 'tvs90', 'buoi hoc', 'lich hoc', 'thoi khoa bieu', 'tkb', 'thu may',
+    'phong nao', 'ai day', 'giang vien', 'co so nao', 'hoc ky toi', 'ky toi',
+    'ky sau', 'du kien hoc', 'bai tap', 'han nop', 'nhan xet', 'rot mon', 'no mon',
+    'thong tin ca nhan', 'ho so', 'ghi chu', 'chuyen can', 'giua ky', 'cuoi ky'
+)
+
+_SCHOOL_GENERAL_EXCLUSION_MARKERS = (
+    'cua truong', 'truong uth', 'truong minh', 'nha truong', 'truong co', 'thu vien',
+    'gui xe', 'giu xe', 'ky tuc xa', 'tuyen sinh', 'diem chuan', 'quy che cua truong'
 )
 
 _EXPLICIT_PERSONAL_TONED_RE = re.compile(
     r'\b(tôi|em|mình|con|cháu)\b\s+'
     r'(?:hiện\s+tại\s+|hiện\s+đang\s+|đang\s+theo\s+|đang\s+|kỳ\s+này\s+|tuần\s+này\s+|hôm\s+nay\s+|sắp\s+đủ\s+|sắp\s+|cần\s+thêm\s+|có\s+bị\s+|có\s+được\s+|có\s+|đã\s+|chưa\s+|còn\s+|bị\s+|được\s+|cần\s+|phải\s+|sẽ\s+|muốn\s+)?'
-    r'(nợ|nợ\s+gì|đóng|nộp|phải\s+đóng|cần\s+đóng|cần\s+nộp|miễn\s+giảm|giảm\s+học\s+phí|học\s+bổng|đạt|đạt\s+loại|rớt|trượt|thiếu|tích\s+lũy|đăng\s+ký|'
-    r'có\s+học|học\s+gì|học\s+môn|học\s+những\s+môn|học\s+phòng|học\s+ở|học\s+lớp|học\s+ngành|học\s+khoa|học\s+chuyên\s+ngành|học\s+hệ|theo\s+học|thuộc\s+khóa|'
+    r'(nợ|nợ\s+gì|đóng|nộp|phải\s+đóng|cần\s+đóng|cần\s+nộp|miễn\s+giảm|giảm\s+học\s+phí|học\s+bổng|đạt|đạt\s+loại|rớt|trượt|thiếu|tích\s+lũy|tích\s+lũy\s+được|đăng\s+ký|'
+    r'có\s+học|học\s+gì|học\s+môn|học\s+những\s+môn|học\s+phòng|học\s+ở|học\s+lớp|học\s+ngành|học\s+khoa|học\s+chuyên\s+ngành|học\s+hệ|theo\s+học|thuộc\s+(?:khóa|lớp|ngành|khoa)|'
+    r'học\s+được|học\s+(?:thêm\s+)?bao\s+nhiêu|học\s+mấy\s+tín|học\s+thứ\s+mấy|dự\s+kiến\s+học|'
+    r'tên\s+là|tên\s+gì|tham\s+gia|có\s+mấy\s+buổi|có\s+bao\s+nhiêu|điểm\s+cao\s+nhất|điểm\s+thấp\s+nhất|'
     r'xếp\s+loại|đủ\s+tín\s+chỉ|vướng\s+môn|có\s+lịch|có\s+bài\s+tập|có\s+môn|có\s+được|đủ\s+điều\s+kiện|được\s+mấy|mấy\s+điểm|'
     r'bao\s+nhiêu\s+điểm|bao\s+nhiêu\s+tín|quê\s+ở|sinh\s+ngày|sinh\s+năm|ở\s+lớp|nộp\s+bài)\b'
 )
@@ -372,8 +409,10 @@ _EXPLICIT_PERSONAL_TONED_RE = re.compile(
 _EXPLICIT_PERSONAL_UNACCENTED_RE = re.compile(
     r'\b(toi(?!\s+(?:thieu|da|uu|ngay|han|truong|may)\b)|em|minh|con|chau)\b\s+'
     r'(?:hien\s+tai\s+|hien\s+dang\s+|dang\s+theo\s+|dang\s+|ky\s+nay\s+|tuan\s+nay\s+|hom\s+nay\s+|sap\s+du\s+|sap\s+|can\s+them\s+|co\s+bi\s+|co\s+duoc\s+|co\s+|da\s+|chua\s+|con\s+|bi\s+|duoc\s+|can\s+|phai\s+|se\s+|muon\s+)?'
-    r'(no|no\s+gi|dong|nop|phai\s+dong|can\s+dong|can\s+nop|mien\s+giam|giam\s+hoc\s+phi|hoc\s+bong|dat|dat\s+loai|rot|truot|thieu|tich\s+luy|dang\s+ky|'
-    r'co\s+hoc|hoc\s+gi|hoc\s+mon|hoc\s+nhung\s+mon|hoc\s+phong|hoc\s+o|hoc\s+lop|hoc\s+nganh|hoc\s+khoa|hoc\s+chuyen\s+nganh|hoc\s+he|theo\s+hoc|thuoc\s+khoa|'
+    r'(no|no\s+gi|dong|nop|phai\s+dong|can\s+dong|can\s+nop|mien\s+giam|giam\s+hoc\s+phi|hoc\s+bong|dat|dat\s+loai|rot|truot|thieu|tich\s+luy|tich\s+luy\s+duoc|dang\s+ky|'
+    r'co\s+hoc|hoc\s+gi|hoc\s+mon|hoc\s+nhung\s+mon|hoc\s+phong|hoc\s+o|hoc\s+lop|hoc\s+nganh|hoc\s+khoa|hoc\s+chuyen\s+nganh|hoc\s+he|theo\s+hoc|thuoc\s+(?:khoa|lop|nganh)|'
+    r'hoc\s+duoc|hoc\s+(?:them\s+)?bao\s+nhieu|hoc\s+may\s+tin|hoc\s+thu\s+may|du\s+kien\s+hoc|'
+    r'ten\s+la|ten\s+gi|tham\s+gia|co\s+may\s+buoi|co\s+bao\s+nhieu|diem\s+cao\s+nhat|diem\s+thap\s+nhat|'
     r'xep\s+loai|du\s+tin\s+chi|vuong\s+mon|co\s+lich|co\s+bai\s+tap|co\s+mon|co\s+duoc|du\s+dieu\s+kien|duoc\s+may|may\s+diem|'
     r'bao\s+nhieu\s+diem|bao\s+nhieu\s+tin|que\s+o|sinh\s+ngay|sinh\s+nam|o\s+lop|nop\s+bai)\b'
 )
@@ -444,7 +483,16 @@ def classify_query_scope(
             'khoa của tôi', 'chuyên ngành của tôi', 'email của tôi', 'sđt của tôi',
             'số điện thoại của tôi', 'mssv của tôi', 'quê tôi', 'học bổng của tôi',
             'học phí kỳ này của em', 'học phí kỳ này của tôi', 'điểm rèn luyện em',
-            'điểm rèn luyện của em', 'điểm rèn luyện của tôi', 'của e ', 'e học ', 'học kỳ này của em'
+            'điểm rèn luyện của em', 'điểm rèn luyện của tôi', 'của e ', 'e học ', 'học kỳ này của em',
+            'những môn tôi đang học', 'những môn em đang học', 'các môn tôi đang học', 'các môn em đang học',
+            'môn tôi đang học', 'môn em đang học', 'tôi đang học những môn', 'em đang học những môn',
+            'tôi đang học các môn', 'em đang học các môn', 'tôi đang học môn nào', 'em đang học môn nào',
+            'tôi đang học môn gì', 'em đang học môn gì', 'những môn tôi đã học', 'các môn tôi đã học',
+            'môn tôi đã học', 'tôi cần học bao nhiêu', 'em cần học bao nhiêu', 'tôi cần học thêm',
+            'em cần học thêm', 'điểm số các môn', 'điểm các môn', 'điểm những môn', 'điểm tất cả các môn',
+            'bảng điểm của tôi', 'bảng điểm của em', 'lịch sử đóng học phí của tôi',
+            'lịch sử đóng học phí của em', 'lịch sử đóng học phí các kỳ trước của tôi',
+            'lịch sử đóng học phí các kỳ trước của em'
         )
         has_phrase_personal = any(p in raw_lower for p in toned_personal_phrases)
     else:
@@ -456,7 +504,16 @@ def classify_query_scope(
             'khoa cua toi', 'chuyen nganh cua toi', 'email cua toi', 'sdt cua toi',
             'so dien thoai cua toi', 'mssv cua toi', 'que toi', 'hoc bong cua toi',
             'hoc phi ky nay cua em', 'hoc phi ky nay cua toi', 'diem ren luyen em',
-            'diem ren luyen cua em', 'diem ren luyen cua toi'
+            'diem ren luyen cua em', 'diem ren luyen cua toi',
+            'nhung mon toi dang hoc', 'nhung mon em dang hoc', 'cac mon toi dang hoc', 'cac mon em dang hoc',
+            'mon toi dang hoc', 'mon em dang hoc', 'toi dang hoc nhung mon', 'em dang hoc nhung mon',
+            'toi dang hoc cac mon', 'em dang hoc cac mon', 'toi dang hoc mon nao', 'em dang hoc mon nao',
+            'toi dang hoc mon gi', 'em dang hoc mon gi', 'nhung mon toi da hoc', 'cac mon toi da hoc',
+            'mon toi da hoc', 'toi can hoc bao nhieu', 'em can hoc bao nhieu', 'toi can hoc them',
+            'em can hoc them', 'diem so cac mon', 'diem cac mon', 'diem nhung mon', 'diem tat ca cac mon',
+            'bang diem cua toi', 'bang diem cua em', 'lich su dong hoc phi cua toi',
+            'lich su dong hoc phi cua em', 'lich su dong hoc phi cac ky truoc cua toi',
+            'lich su dong hoc phi cac ky truoc cua em'
         )
         has_phrase_personal = any(p in core or p in q_norm for p in explicit_personal_phrases)
 
@@ -468,9 +525,26 @@ def classify_query_scope(
     if raw_has_diacritics and not has_toned_personal:
         has_toned_personal = bool(_EXPLICIT_PERSONAL_UNACCENTED_RE.search(core))
 
+    raw_core = _RAW_TONED_POLITE_PREFIX_RE.sub('', raw_lower).strip() or raw_lower
+    has_self_pronoun_in_core = (
+        bool(re.search(r'\b(tôi|em|mình|con\s+em|con\s+tôi|cháu|bản\s+thân)\b', raw_core))
+        if raw_has_diacritics
+        else bool(re.search(r'\b(toi(?!\s+(?:thieu|da|uu|ngay|han|truong|may)\b)|em|minh|con\s+em|con\s+toi|chau|ban\s+than)\b', core))
+    )
+    has_personal_data_attr = (
+        any(attr in core for attr in _PERSONAL_DATA_ATTRS)
+        or bool(re.search(r'(?:bao\s+nhieu|may|them|thieu|tich\s+luy|da\s+hoc(?:\s+duoc)?|con(?:\s+thieu)?|tong\s+so)\s+tin\b', core))
+    )
+    has_self_attr_personal = (
+        has_self_pronoun_in_core
+        and has_personal_data_attr
+        and not any(ex in core or ex in q_norm for ex in _SCHOOL_GENERAL_EXCLUSION_MARKERS)
+    )
+
     has_explicit_personal = (
         has_phrase_personal
         or has_toned_personal
+        or has_self_attr_personal
         or bool(_DAY_SCHEDULE_RE.search(core))
     )
 
@@ -485,6 +559,8 @@ def classify_query_scope(
             or ('dang ky' in q_norm and 'nhu the nao' in q_norm and not any(k in core for k in ('cua toi', 'cua em', 'da dang ky')))
             or ('hoc phi' in q_norm and any(k in q_norm for k in ('cua truong', 'truong uth', '1 tin chi', 'mot tin chi', 'toan khoa', 'dai tra', 'chat luong cao', 'clc')))
             or ('chuyen' in q_norm and any(k in q_norm for k in ('dai tra', 'xuong', 'truong khac')))
+            or ('gioi thieu' in q_norm and any(k in q_norm for k in ('truong uth', 've uth', 've truong', 'giao thong van tai')) and 'thuc tap' not in q_norm)
+            or ('hoc phi' in q_norm and any(k in q_norm for k in ('nhung nam', 'cac nam', 'nam truoc', 'nam ve truoc', 'khoa truoc')) and not any(p in q_norm for p in ('cua toi', 'cua em', 'cua minh', 'lich su dong', 'bien lai')))
         )
         is_hybrid_personal = ('hoc phi' in q_norm and any(k in q_norm for k in ('con no', 'em no', 'toi no', 'em dong chua', 'toi dong chua')))
         if is_curated_general_scenario and not is_hybrid_personal:
@@ -521,8 +597,14 @@ def classify_query_scope(
         'ngay mai co hoc', 'ngay mai hoc', 'mai co hoc', 'tuan nay toi hoc', 'tuan nay em hoc',
         'lich tuan nay', 'mon da dang ky', 'da dang ky nhung mon', 'dang ky nhung mon nao',
         'da dang ky hoc ky', 'mon ky toi', 'mon sap toi', 'ky sau hoc gi', 'ky sau em hoc',
+        'cac mon dang hoc', 'nhung mon dang hoc', 'can hoc bao nhieu tin', 'can hoc them bao nhieu',
+        'diem so cac mon', 'diem cac mon', 'diem nhung mon', 'diem tat ca cac mon',
+        'bang diem cua toi', 'bang diem cua em', 'lich su dong hoc phi',
         'thoi khoa bieu',
         'tien do hoc', 'tien do tot nghiep', 'con thieu bao nhieu tin', 'tich luy duoc bao nhieu',
+        'tich luy duoc bao nhieu tin', 'da hoc duoc bao nhieu tin', 'con thieu may tin',
+        'may buoi hoc', 'du kien hoc nhung mon', 'diem cao nhat', 'diem thap nhat',
+        'tinh trang hoc tap', 'bac dao tao', 'toan bo thong tin ca nhan', 'ho ten va mssv',
         'xem chuong trinh khung nganh nay',
         'que quan', 'noi sinh', 'ngay sinh', 'khen thuong', 'ngoai khoa'
     )
@@ -631,6 +713,12 @@ def _score_kb_item(q_norm: str, q_clean: str, q_tokens: set, item: dict) -> tupl
     if any(k in q_norm for k in ('nhung nganh', 'cac nganh', 'nganh hoc', 'nganh dao tao')) and 'diem chuan' not in q_norm:
         if 'diem chuan' in item_q_norm:
             score -= 10.0
+    if 'gioi thieu' in q_norm and 'thuc tap' not in q_norm and 'giay' not in q_norm:
+        if 'giay gioi thieu' in item_q_norm or 'thuc tap' in item_q_norm:
+            score -= 16.0
+    if any(k in q_norm for k in ('hotline', 'tong dai', 'lien he', 'phong dao tao', 'phong cong tac sinh vien', 'phong ctsv')):
+        if any(w in item_q_norm for w in ('doi anh', 'anh the', 'bhyt', 'bao hiem y te')):
+            score -= 14.0
 
     return round(score, 2), matched_kw_count, len(content_overlap) + len(generic_overlap)
 
@@ -752,7 +840,9 @@ def build_personalized_system_prompt(
         "2. TUYỆT ĐỐI NGẮN GỌN: Độ dài lý tưởng từ 1 đến 2 câu (hoặc tối đa 3 gạch đầu dòng ngắn). Tuyệt đối không viết đoạn văn dài dòng.\n"
         "3. KHÔNG CHÀO HỎI RƯỜM RÀ: Tuyệt đối KHÔNG mở đầu bằng câu chào rập khuôn ('Chào bạn, tôi là UTH Assistant...'). Đi thẳng vào câu trả lời.\n"
         "4. KHÔNG LẶP LẠI CÂU HỎI: Không nhắc lại câu hỏi, không giải thích quy chế chung chung khi không được yêu cầu.\n"
-        "5. ĐỊNH DẠNG: Dùng markdown in đậm cho các số liệu cốt lõi (điểm số, số tiền, ngày hạn, phòng học).\n\n"
+        "5. ĐỊNH DẠNG: Dùng markdown in đậm cho các số liệu cốt lõi (điểm số, số tiền, ngày hạn, phòng học).\n"
+        "6. KHÓA PHẠM VI UTH (CHỐNG LẠM DỤNG): CHỈ trả lời các nội dung thuộc Trường ĐH Giao thông Vận tải TP.HCM (UTH), học vụ, điểm số, học phí, lịch học, bài tập trên cổng, quy chế và đời sống sinh viên. TUYỆT ĐỐI TỪ CHỐI viết code, sửa lỗi lập trình, giải toán/tính toán phổ thông, làm bài tập hộ, dịch thuật, sáng tác hoặc kiến thức ngoài phạm vi trường UTH.\n"
+        "7. THÔNG TIN CƠ SỞ CHÍNH XÁC: Trường ĐH Giao thông Vận tải TP.HCM (UTH) có đúng **3 cơ sở chính** (CS1: Số 2 Võ Oanh, Bình Thạnh gồm Khu A, Khu B, Khu C / Nhà C Thư viện & phòng Lab; CS2: Số 10 Trương Văn Hải, TP. Thủ Đức; CS3: Số 70 Tô Ký, Quận 12) — tuyệt đối không bịa 2 cơ sở.\n\n"
         f"=== TRI THỨC UTH (RAG) ===\n{rag_context}\n"
         "===========================\n"
     )
@@ -802,9 +892,11 @@ def build_personalized_system_prompt(
             other_fees = live_student_data.get("otherFees", [])
 
             personal_data_str += (
-                f"- Lý lịch: Lớp {live_student_data.get('classId', '')} | Chuyên ngành: {live_student_data.get('specialization', major)} | "
+                f"- Lý lịch: Giới tính: {live_student_data.get('gender', '')} | Ngày sinh: {live_student_data.get('birthDate', '')} | "
+                f"Trạng thái: {live_student_data.get('status', 'Đang học')} | Bậc: {live_student_data.get('educationLevel', '')} | "
+                f"Lớp {live_student_data.get('classId', '')} | Chuyên ngành: {live_student_data.get('specialization', major)} | "
                 f"Hệ: {live_student_data.get('trainingType', '')} | Quê quán: {live_student_data.get('birthPlace', '')}\n"
-                f"- Điểm: GPA = {gpa10}/10, CPA = {cpa4}/4.00 | Xếp loại: {ranking} | ĐRL: {training_point}/100\n"
+                f"- Điểm: GPA = {gpa10}/10 ({live_student_data.get('gpa4', 0)}/4.00), CPA = {cpa4}/4.00 | Xếp loại: {ranking} | ĐRL: {training_point}/100\n"
                 f"- Tín chỉ: Đã đạt {acc_credits:.0f}/{req_credits:.0f} TC (còn thiếu {rem_credits:.0f} TC để tốt nghiệp)\n"
                 f"- Học phí: Tổng {total_tuition:,.0f} đ | Miễn giảm: {discount_amount:,.0f} đ | Đã đóng: {paid_amount:,.0f} đ ({pay_date} - {pay_method}) | Còn nợ: {debt_amount:,.0f} đ\n"
             )
@@ -814,6 +906,10 @@ def build_personalized_system_prompt(
                 personal_data_str += (
                     f"- Thành tích & Ngoại khóa: {live_student_data.get('awards', '')} | {live_student_data.get('extracurricular', '')}\n"
                 )
+            if live_student_data.get("notes"):
+                personal_data_str += f"- Ghi chú hồ sơ: {live_student_data.get('notes', '')}\n"
+            if live_student_data.get("upcomingCourses"):
+                personal_data_str += f"- Môn dự kiến kỳ tới: {', '.join(live_student_data.get('upcomingCourses', []))}\n"
 
             if courses_detail:
                 passed_names = [f"{c.get('name')} ({c.get('score10')}/{c.get('scoreLetter')})" for c in courses_detail if c.get("status") == "Đạt"]
@@ -1075,6 +1171,48 @@ def _extract_recent_entities(clean_hist: List[Dict[str, str]]) -> Dict[str, Opti
             break
 
     return {'last_course': last_course, 'last_day': last_day, 'last_scope': last_scope}
+
+
+_GREETING_EXACT_NORMS = {
+    'xin chao', 'chao', 'chao ban', 'chao bot', 'chao ad', 'chao admin', 'chao tro ly',
+    'hello', 'hi', 'hey', 'alo', 'cam on', 'cam on ad', 'cam on bot', 'thanks', 'thank you', 'ok', 'oke'
+}
+
+_UTH_DOMAIN_SIGNAL_MARKERS = (
+    'uth', 'giao thong van tai', 'hoc phi', 'cong no', 'tien hoc', 'tin chi', 'gpa', 'cpa', 'diem',
+    'lich hoc', 'tkb', 'thoi khoa bieu', 'phong', 'giang vien', 'ca hoc', 'bai tap', 'deadline',
+    'elearning', 'lms', 'tieu luan', 'do an', 'lab', 'tot nghiep', 'ra truong', 'chuan dau ra',
+    'toeic', 'mos', 'vstep', 'ielts', 'dang ky hoc phan', 'dkhp', 'hoc lai', 'cai thien',
+    'chuong trinh khung', 'ctk', 'tien quyet', 'the chat', 'quan su', 'gdqp', 'gdtc', 'hoc bong',
+    'mien giam', 'vay von', 'bhyt', 'bhtn', 'bao hiem', 'vssid', 'bao luu', 'kham suc khoe',
+    'giay xac nhan', 'giay gioi thieu', 'the sinh vien', 'dong phuc', 'thu vien', 'gui xe', 'giu xe',
+    've xe', 'ky tuc xa', 'clb', 'fanpage', 'hien mau', 'tuyen sinh', 'xet tuyen', 'diem chuan',
+    'nganh', 'khoa', 'lop', 'he dao tao', 'dai tra', 'clc', 'chat luong cao', 'thac si', 'tien si',
+    'van bang 2', 'co so', 'dia chi', 'hieu truong', 'thanh lap', 'sinh vien', 'phu huynh', 'portal',
+    'cong sinh vien', 'admin studio', 'ai playground', 'tech stack', 'du an', 'he thong', 'thuc tap',
+    'hkdn', 'khoa luan', 'phuc khao', 'canh cao', 'ren luyen', 'drl', 'xep loai', 'rot mon', 'no mon',
+    'hoc ky', 'nam hoc', 'mon ', 'ban co the lam', 'chuc nang', 'tro ly', 'vietcombank', 'stk',
+    'so tai khoan', 'han nop', 'nop ', 'dong ', 'chuyen nganh', 'chuyen truong', 'rut hoc phan',
+    'mo lop', 'hoc vuot', 'turnitin', 'shct', 'tvs90', 'ut.edu.vn', 'authenticator', 'email',
+    'que quan', 'ho so', 'mssv', 'khen thuong', 'ngoai khoa', 'ngay sinh', 'noi sinh', 'con no',
+    'truot mon', 'duoc may', 'thu 2', 'thu 3', 'thu 4', 'thu 5', 'thu 6', 'thu 7', 'chu nhat',
+    'hom nay', 'ngay mai', 'website', 'cong thong tin', 'mien thi', 'bao tri', 'nghi hoc', 'cam thi'
+)
+
+
+def is_greeting_or_ack(query: str) -> bool:
+    """Nhận diện lời chào hỏi hoặc cảm ơn ngắn để phản hồi gọn mà không gọi LLM chung chung."""
+    q_norm = normalize_student_slang(remove_accents((query or "").lower())).strip(' ?!.,')
+    return q_norm in _GREETING_EXACT_NORMS
+
+
+def has_uth_domain_signal(query: str) -> bool:
+    """Kiểm tra câu hỏi có chứa tín hiệu liên quan đến trường UTH, học vụ hoặc cổng sinh viên không."""
+    q_norm = normalize_student_slang(remove_accents((query or "").lower())).strip()
+    if not q_norm:
+        return False
+    padded = f" {q_norm} "
+    return any(marker in padded for marker in _UTH_DOMAIN_SIGNAL_MARKERS)
 
 
 def resolve_contextual_query(

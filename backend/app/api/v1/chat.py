@@ -16,11 +16,13 @@ from datetime import datetime, timedelta
 from backend.app.core.security import (
     is_pii_or_confidential_attempt, 
     GUEST_REFUSAL_MESSAGE,
+    OFF_TOPIC_REFUSAL_MESSAGE,
     is_profanity_or_abuse,
     is_prompt_injection,
     detect_advanced_jailbreak,
     detect_secret_or_privilege_attack,
     detect_technical_payload_attack,
+    detect_off_topic_or_abuse_usage,
     detect_other_student_idor,
     decode_access_token,
     IDOR_REFUSAL_MESSAGE,
@@ -35,12 +37,15 @@ from backend.app.services.nlp_engine import (
     resolve_contextual_query,
     classify_intent,
     classify_query_scope,
+    is_greeting_or_ack,
+    has_uth_domain_signal,
     is_placeholder_personal_kb,
     match_knowledge_items,
     find_fast_instant_answer,
     build_personalized_system_prompt,
     normalize_student_slang,
-    remove_accents
+    remove_accents,
+    _clean_kb_answer
 )
 from backend.app.services.gemini_ai import (
     generate_response, 
@@ -220,7 +225,47 @@ def verify_and_filter_security(
                 "status_code": 200
             }, sanitized
 
+    # 9. Khóa phạm vi UTH (Chặn viết code, giải toán/tính toán, làm bài hộ & ngoài luồng)
+    is_off_topic, off_topic_msg = detect_off_topic_or_abuse_usage(sanitized)
+    if is_off_topic:
+        record_audit(db, role, client_ip, sanitized, False, "OFF_TOPIC_BLOCKED", off_topic_msg, 1.5)
+        return {
+            "reply": off_topic_msg,
+            "intent": "OFF_TOPIC_BLOCKED",
+            "confidence": 0.99,
+            "engine": "Security Shield (UTH Domain Lock)",
+            "status_code": 200
+        }, sanitized
+
     return None, sanitized
+
+
+def _check_out_of_scope_general_gate(
+    effective_query: str,
+    intent: str,
+    matched_kb: list,
+    ctx_meta: Dict[str, Any]
+) -> Optional[Tuple[str, str, str]]:
+    """Chặn gọi LLM cho các câu hỏi ngoài phạm vi trường UTH trước khi fallback sang model tạo sinh."""
+    if is_greeting_or_ack(effective_query):
+        return (
+            "GREETING",
+            "Chào bạn! Mình là **UTH Assistant** — chỉ hỗ trợ tra cứu thông tin Trường ĐH Giao thông Vận tải TP.HCM "
+            "(điểm GPA, lịch học, học phí, bài tập Elearning và quy chế). Bạn cần kiểm tra nội dung nào?",
+            "UTH Domain Gate (Greeting)"
+        )
+    if (
+        intent == "GENERAL"
+        and not _filter_non_placeholder_kb(matched_kb)
+        and not ctx_meta.get("is_rewritten")
+        and not has_uth_domain_signal(effective_query)
+    ):
+        return (
+            "OFF_TOPIC_BLOCKED",
+            OFF_TOPIC_REFUSAL_MESSAGE,
+            "UTH Domain Lock (Out-of-Scope Gate)"
+        )
+    return None
 
 
 def _verify_optional_jwt_context(request: Request, role: str, student_ctx: Any) -> Optional[str]:
@@ -334,6 +379,7 @@ def extract_live_student_data(st_record: StudentProfile) -> Dict[str, Any]:
         "classId": st_record.class_id,
         "cohort": st_record.cohort,
         "trainingType": st_record.training_type,
+        "status": getattr(st_record, "status", None) or "Đang học",
         "gpa10": st_record.gpa10,
         "gpa4": st_record.gpa4,
         "cpa4": st_record.cpa4,
@@ -353,6 +399,7 @@ def extract_live_student_data(st_record: StudentProfile) -> Dict[str, Any]:
         "scholarshipNote": extra.get("scholarshipNote", ""),
         "awards": extra.get("awards", ""),
         "extracurricular": extra.get("extracurricular", ""),
+        "notes": extra.get("notes", ""),
         "registeredCourses": st_record.registered_courses or [],
         "upcomingCourses": st_record.upcoming_courses or [],
         "semestersGrades": st_record.semesters_grades or [],
@@ -460,7 +507,7 @@ def get_guest_fallback_answer(query: str, matched_kb: list, history: Optional[Li
                     "Mình chưa hiểu rõ ý bạn. Bạn muốn tra cứu thông tin về **học phí**, "
                     "**tuyển sinh**, **cơ sở đào tạo**, **đăng ký học phần** hay **quy chế UTH**?"
                 )
-        return first_ans
+        return _clean_kb_answer(first_ans)
 
     if any(k in lower for k in ['ngành', 'tuyển sinh', 'xét tuyển', 'chỉ tiêu']):
         return (
@@ -571,6 +618,81 @@ def is_personal_student_query(query: str, intent: str, history: Optional[List[An
     return scope == "PERSONAL"
 
 
+def _find_matching_course_items(
+    norm: str,
+    items: list,
+    name_key: str = "name",
+    code_key: str = "code",
+    require_grade_cue: bool = False
+) -> list:
+    """Tìm các môn học cụ thể khớp tên hoặc mã học phần trong câu hỏi của sinh viên."""
+    generic_words = {
+        'lap', 'trinh', 'nhap', 'mon', 'dai', 'cuong', 'co', 'so', 'ky', 'thuat',
+        'cong', 'nghe', 'chuyen', 'de', 'thuc', 'tap', 'tot', 'nghiep', 'nang', 'cao',
+        'hoc', 'phan', 'he', 'thong', 'quan', 'tri', 'phan', 'tich', 'thiet', 'ke',
+        'tinh', 'toan', 'ung', 'dung', 'cang', 'bien', 'sau'
+    }
+    asking_cue = (not require_grade_cue) or any(w in norm for w in ('diem', 'may diem', 'duoc may', 'chuyen can', 'giua ky', 'cuoi ky'))
+    matched = []
+    for item in items:
+        c_code = (item.get(code_key) or '').lower()
+        c_name_norm = remove_accents((item.get(name_key) or '').lower())
+        c_words = [w for w in re.sub(r'[^\w\s]', ' ', c_name_norm).split() if len(w) >= 3]
+        hit_count = sum(1 for w in c_words if re.search(r'\b' + re.escape(w) + r'\b', norm))
+        distinctive_hit = any(
+            w not in generic_words and len(w) >= 4 and re.search(r'\b' + re.escape(w) + r'\b', norm)
+            for w in c_words
+        )
+        if (c_code and c_code in norm) or hit_count >= 2 or (asking_cue and distinctive_hit):
+            matched.append(item)
+    return matched
+
+
+def _format_full_student_profile(student_data: Dict[str, Any], is_parent: bool = False) -> str:
+    """Trả về hồ sơ cá nhân, học tập và tài chính đầy đủ của riêng sinh viên đang đăng nhập."""
+    name = student_data.get("name", "Sinh viên")
+    mssv = student_data.get("mssv", "")
+    acc = student_data.get("accumulatedCredits", 0) or 0
+    req = student_data.get("requiredCredits", 145) or 145
+    rem = student_data.get("remainingCredits", max(0.0, req - acc))
+    gpa4 = student_data.get("gpa4", 0.0)
+    gpa10 = student_data.get("gpa10", 0.0)
+    cpa4 = student_data.get("cpa4", 0.0)
+    ranking = student_data.get("ranking", "")
+    tp = student_data.get("trainingPoint", 0)
+    total = student_data.get("totalTuition", 0) or 0
+    discount = student_data.get("discountAmount", 0) or 0
+    paid = student_data.get("paidAmount", 0) or 0
+    debt = student_data.get("debtAmount", 0) or 0
+    pay_date = student_data.get("paymentDate", "")
+    pay_method = student_data.get("paymentMethod", "")
+    pay_info = f" ({pay_date} — {pay_method})" if pay_date else ""
+    sch_note = student_data.get("scholarshipNote") or "Không có"
+    awards = student_data.get("awards") or "Chưa ghi nhận"
+    extracurricular = student_data.get("extracurricular") or "Chưa ghi nhận"
+    notes = student_data.get("notes") or ""
+    header = (
+        f"Thông tin hồ sơ đầy đủ của cháu **{name}** (MSSV: **{mssv}**):"
+        if is_parent else
+        f"Thông tin hồ sơ sinh viên **{name}** (MSSV: **{mssv}**):"
+    )
+    lines = [
+        header,
+        f"- **Giới tính / Trạng thái**: {student_data.get('gender', '')} | **{student_data.get('status', 'Đang học')}**",
+        f"- **Ngày sinh / Nơi sinh**: {student_data.get('birthDate', '')} — **{student_data.get('birthPlace', '')}**",
+        f"- **Email / SĐT**: {student_data.get('email', '')} | {student_data.get('phone', '')}",
+        f"- **Bậc / Hệ / Lớp / Khóa**: {student_data.get('educationLevel', 'Đại học - chính quy')} | {student_data.get('trainingType', '')} | Lớp **{student_data.get('classId', '')}** (Khóa **{student_data.get('cohort', '')}**)",
+        f"- **Khoa / Ngành / Chuyên ngành**: {student_data.get('faculty', '')} — **{student_data.get('major', '')}** (*{student_data.get('specialization', student_data.get('major', ''))}*)",
+        f"- **Kết quả học tập & Tín chỉ**: GPA **{gpa4}/4.00** ({gpa10}/10) | CPA **{cpa4}/4.00** ({ranking}) | ĐRL **{tp}/100** | Tín chỉ **{acc:.0f}/{req:.0f} TC** (còn thiếu **{rem:.0f} TC**)",
+        f"- **Học phí kỳ hiện tại**: Tổng **{total:,.0f} VNĐ** | Miễn giảm **{discount:,.0f} VNĐ** | Đã nộp **{paid:,.0f} VNĐ**{pay_info} | Công nợ **{debt:,.0f} VNĐ**",
+        f"- **Học bổng / Khen thưởng**: {sch_note} | {awards}",
+        f"- **Hoạt động ngoại khóa / CLB**: {extracurricular}",
+    ]
+    if notes:
+        lines.append(f"- **Ghi chú đào tạo**: {notes}")
+    return "\n".join(lines)
+
+
 def get_student_fallback_answer(
     query: str,
     student_name: str,
@@ -656,7 +778,7 @@ def get_student_fallback_answer(
         if any(k in norm for k in ['khung gio', 'ca 1', 'ca 2', 'ca 3', 'ca 4', 'gio vao hoc', 'may gio vao hoc', 'thoi khoa bieu chung']):
             for item in filtered_kb:
                 if any(w in (item.get('question') or '').lower() for w in ['khung giờ', 'ca học']):
-                    return item.get('answer', '')
+                    return _clean_kb_answer(item.get('answer', ''))
             return (
                 "Khung giờ các ca học chuẩn tại Trường ĐH Giao thông Vận tải TP.HCM (UTH):\n"
                 "- **Sáng**: Ca 1 (**07:00 – 09:30**), Ca 2 (**09:40 – 12:10**).\n"
@@ -668,10 +790,10 @@ def get_student_fallback_answer(
             if any(k in norm for k in ['hoan tien', 'dong trung', 'doi noi', 'kham chua benh']):
                 for item in filtered_kb:
                     if any(w in (item.get('question') or '').lower() for w in ['hoàn tiền', 'đóng trùng', 'đổi nơi', 'bệnh viện']):
-                        return item.get('answer', '')
+                        return _clean_kb_answer(item.get('answer', ''))
             for item in filtered_kb:
                 if any(w in (item.get('question') or '').lower() for w in ['bảo hiểm', 'bhyt']):
-                    return item.get('answer', '')
+                    return _clean_kb_answer(item.get('answer', ''))
             return (
                 "Thông tin Bảo hiểm y tế (BHYT) sinh viên:\n"
                 "- **Thời gian nộp**: Đầu năm học (tháng 9 - 10) cùng đợt học phí HK1.\n"
@@ -681,7 +803,7 @@ def get_student_fallback_answer(
 
         if effective_intent in ['REGISTRATION', 'COURSE_REGISTRATION'] or any(k in norm for k in ['dang ky hoc phan', 'dkhp', 'dang ky mon']):
             if filtered_kb and not any(k in norm for k in ['huong dan dang ky hoc phan', 'quy trinh dang ky']):
-                return filtered_kb[0].get('answer', '')
+                return _clean_kb_answer(filtered_kb[0].get('answer', ''))
             return (
                 "Về Đăng ký học phần UTH:\n"
                 "- **Thời gian mở cổng**: Theo thông báo của Phòng Đào tạo trên Cổng sinh viên.\n"
@@ -690,7 +812,7 @@ def get_student_fallback_answer(
 
         if effective_intent == 'CURRICULUM' or any(k in norm for k in ['chuong trinh khung', 'ctk', 'chuong trinh dao tao', 'khung dao tao']):
             if filtered_kb and not any(k in norm for k in ['xem chuong trinh khung nganh nay']):
-                return filtered_kb[0].get('answer', '')
+                return _clean_kb_answer(filtered_kb[0].get('answer', ''))
             major_label = student_data.get('major', 'của trường UTH') if student_data else 'của trường UTH'
             return (
                 f"Chương trình khung đào tạo ngành {major_label} gồm **8–9 học kỳ** (khoảng **120–150 tín chỉ** tùy hệ đào tạo). "
@@ -896,8 +1018,11 @@ def get_student_fallback_answer(
                 f"👉 Hiện tại của **{name}**: CPA **{cpa4}/4.00**, ĐRL **{tp}/100** ({status_note})."
             )
 
-        # 2.5 Học bổng & Miễn giảm học phí cá nhân
-        if any(k in norm for k in ['hoc bong', 'mien giam', 'giam hoc phi']) and any(p in norm for p in ['cua toi', 'cua em', 'cua minh', 'toi co', 'em co', 'toi duoc', 'em duoc', 'co duoc giam', 'co giam hoc phi']):
+        # 2.5 Học bổng & Miễn giảm học phí cá nhân (nhường nhánh 3 nếu đồng thời hỏi tổng học phí/công nợ)
+        asks_tuition_money = any(
+            k in norm for k in ('tong hoc phi', 'hoc phi ky nay', 'con no', 'da dong', 'phai dong', 'ngay dong', 'phuong thuc', 'bao nhieu tien')
+        )
+        if not asks_tuition_money and any(k in norm for k in ['hoc bong', 'mien giam', 'giam hoc phi']) and any(p in norm for p in ['cua toi', 'cua em', 'cua minh', 'toi co', 'em co', 'toi duoc', 'em duoc', 'co duoc giam', 'co giam hoc phi']):
             discount = student_data.get("discountAmount", 0) or 0
             sch_note = student_data.get("scholarshipNote") or "Chưa ghi nhận học bổng/miễn giảm trong học kỳ này"
             awards = student_data.get("awards") or "Chưa có khen thưởng bổ sung"
@@ -914,12 +1039,17 @@ def get_student_fallback_answer(
         ):
             other_fees = student_data.get("otherFees", [])
             if other_fees:
+                unpaid_items = [f for f in other_fees if f.get('status') != 'Đã nộp']
+                summary_line = (
+                    f"- **Tổng hợp**: Còn **{len(unpaid_items)}/{len(other_fees)} khoản** chưa nộp (tổng còn thiếu **{sum(f.get('amount', 0) for f in unpaid_items):,.0f} đ**)."
+                    if unpaid_items else f"- **Tổng hợp**: Đã nộp đủ **{len(other_fees)}/{len(other_fees)} khoản**."
+                )
                 lines = [
                     f"- **{f.get('code')}** ({f.get('name')}): **{f.get('amount', 0):,.0f} đ** — **{f.get('status')}**"
                     + (f" (ngày {f.get('payDate')})" if f.get('payDate') and f.get('payDate') != '-' else "")
                     for f in other_fees
                 ]
-                return f"Chi tiết các khoản **Học phí khác** của **{name}** ({mssv}):\n" + "\n".join(lines)
+                return f"Chi tiết các khoản **Học phí khác** của **{name}** ({mssv}):\n{summary_line}\n" + "\n".join(lines)
             return "Hiện chưa ghi nhận dữ liệu các khoản học phí khác trong hồ sơ của bạn."
 
         if is_tuition_query:
@@ -930,24 +1060,45 @@ def get_student_fallback_answer(
             sch_note = student_data.get("scholarshipNote", "")
             other_fees = student_data.get("otherFees", [])
             unpaid_other = [f for f in other_fees if f.get("status") != "Đã nộp"]
-            other_note = (
-                f"\n- **Học phí khác**: Còn **{len(unpaid_other)}/{len(other_fees)} khoản** chưa nộp."
-                if unpaid_other else (f"\n- **Học phí khác**: Đã nộp đủ **{len(other_fees)}/{len(other_fees)} khoản**." if other_fees else "")
+            if unpaid_other:
+                unpaid_codes = ", ".join(f"{f.get('code')} ({f.get('amount', 0):,.0f} đ)" for f in unpaid_other)
+                other_note = f"\n- **Học phí khác**: Còn **{len(unpaid_other)}/{len(other_fees)} khoản** chưa nộp ({unpaid_codes})."
+            elif other_fees:
+                other_note = f"\n- **Học phí khác**: Đã nộp đủ **{len(other_fees)}/{len(other_fees)} khoản**."
+            else:
+                other_note = ""
+            asks_discount = any(k in norm for k in ('mien giam', 'hoc bong', 'tong hoc phi'))
+            discount_line = (
+                f"\n- **Miễn giảm / Học bổng**: **{discount:,.0f} VNĐ**" + (f" (*{sch_note}*)" if sch_note else "")
+                if (discount > 0 or asks_discount) else ""
             )
-            discount_line = f"\n- **Miễn giảm / Học bổng**: **{discount:,.0f} VNĐ**" + (f" (*{sch_note}*)" if sch_note else "") if discount > 0 else ""
+
+            is_payment_history = any(
+                k in norm for k in ('lich su dong', 'cac ky truoc', 'ky truoc', 'nam truoc', 'nam ve truoc', 'bien lai')
+            )
+            if is_payment_history:
+                pay_info = f" ({pay_date} qua {pay_method})" if pay_date else ""
+                debt_txt = f"còn nợ **{debt:,.0f} VNĐ**" if debt > 0 else "công nợ **0 VNĐ**"
+                return (
+                    f"Thông tin giao dịch học phí của **{name}** ({mssv}):\n"
+                    f"- **Học kỳ hiện tại**: Đã nộp **{paid:,.0f} VNĐ**{pay_info}, {debt_txt}.\n"
+                    f"- **Lịch sử đóng học phí & biên lai các kỳ trước**: Để xem đầy đủ biên lai điện tử từng học kỳ/năm học trước, "
+                    f"vui lòng truy cập mục **Thanh toán & Công nợ → Lịch sử giao dịch** trên Cổng sinh viên UTH hoặc liên hệ Phòng Kế hoạch – Tài vụ (Khu A, Cơ sở 1)."
+                )
 
             if debt > 0:
                 return (
                     f"Tình trạng học phí và công nợ của **{name}** ({mssv}):\n"
-                    f"- **Tình trạng công nợ**: Còn nợ **{debt:,.0f} VNĐ** (Tổng học phí: {total:,.0f} VNĐ, phải đóng: {to_pay:,.0f} VNĐ, đã nộp: {paid:,.0f} VNĐ)."
+                    f"- **Tình trạng công nợ**: Còn nợ **{debt:,.0f} VNĐ** (Tổng học phí: **{total:,.0f} VNĐ**, phải đóng: **{to_pay:,.0f} VNĐ**, đã nộp: **{paid:,.0f} VNĐ**)."
                     f"{discount_line}{other_note}\n"
                     f"- **STK Vietcombank**: **0071000078912** (Cú pháp: `HOCPHI {mssv} {name}`)."
                 )
             else:
                 pay_info = f" ({pay_date} qua {pay_method})" if pay_date else ""
+                total_note = f"Tổng học phí: **{total:,.0f} VNĐ** | " if (total and (total != paid or asks_discount)) else ""
                 stk_hint = "\n- **STK Vietcombank**: **0071000078912**" if any(w in lower for w in ['ở đâu', 'stk', 'số tài khoản', 'chuyển khoản', 'ngân hàng']) else ""
                 return (
-                    f"Học phí của **{name}** ({mssv}): Bạn đã hoàn tất 100% học phí học kỳ này (**{paid:,.0f} VNĐ**{pay_info}), công nợ hiện tại: **0 VNĐ** (đủ điều kiện dự thi)."
+                    f"Học phí của **{name}** ({mssv}): {total_note}Bạn đã hoàn tất 100% học phí học kỳ này (**{paid:,.0f} VNĐ**{pay_info}), công nợ hiện tại: **0 VNĐ** (đủ điều kiện dự thi)."
                     f"{discount_line}{other_note}{stk_hint}"
                 )
 
@@ -1068,11 +1219,52 @@ def get_student_fallback_answer(
                 return f"Danh sách học phần **Chưa đạt** của **{name}** ({len(failed_courses)} môn cần đăng ký học lại):\n" + "\n".join(lines)
             return f"Chúc mừng **{name}**! Trong bảng điểm đã ghi nhận ({len(courses_detail)} học phần), bạn **đạt 100%** tất cả các môn và **không có môn nợ/chưa đạt**."
 
-        # 4.2 Bảng điểm chi tiết / Danh sách môn đã đạt hoặc tra cứu điểm 1 môn cụ thể
+        # 4.2 Môn điểm cao nhất / thấp nhất, điểm các môn đang học & Bảng điểm chi tiết
+        if any(k in norm for k in ['cao nhat', 'thap nhat', 'tot nhat', 'kem nhat', 'gioi nhat']) and any(k in norm for k in ['diem', 'mon']):
+            if courses_detail:
+                max_score = max(c.get("score10", 0) for c in courses_detail)
+                min_score = min(c.get("score10", 99) for c in courses_detail)
+                top_courses = [c for c in courses_detail if c.get("score10", 0) == max_score]
+                low_courses = [c for c in courses_detail if c.get("score10", 99) == min_score]
+                top_str = "; ".join(f"**{c.get('code')} - {c.get('name')}** (**{c.get('score10')}/10** / {c.get('scoreLetter')}, {c.get('semester')})" for c in top_courses)
+                low_str = "; ".join(f"**{c.get('code')} - {c.get('name')}** (**{c.get('score10')}/10** / {c.get('scoreLetter')}, {c.get('semester')})" for c in low_courses)
+                return (
+                    f"Thống kê điểm học phần nổi bật của **{name}** ({mssv}):\n"
+                    f"- **Môn điểm cao nhất**: {top_str}\n"
+                    f"- **Môn điểm thấp nhất**: {low_str}"
+                )
+
+        is_current_courses_grade = (
+            any(k in norm for k in ['diem nhung mon', 'diem cac mon', 'diem so cac mon', 'diem mon'])
+            and any(k in norm for k in ['dang hoc', 'ky nay'])
+        )
+        if is_current_courses_grade:
+            sems_grades = student_data.get("semestersGrades", [])
+            parts = []
+            if registered:
+                reg_lines = "\n".join([f"- {c}" for c in registered])
+                parts.append(
+                    f"**Các học phần {name} ({mssv}) đang học trong học kỳ hiện tại** (đang trong quá trình giảng dạy, **chưa có điểm tổng kết cuối kỳ**):\n{reg_lines}"
+                )
+            if sems_grades:
+                latest_sem = sems_grades[-1]
+                c_lines = "\n".join([
+                    f"  • `{c.get('code')}` **{c.get('name')}** ({c.get('credits')} TC): **{c.get('score10')}/10** ({c.get('scoreLetter')}) — **{c.get('status')}**"
+                    for c in latest_sem.get("courses", [])
+                ])
+                parts.append(
+                    f"**Điểm các môn đã có kết quả tổng kết gần nhất ({latest_sem.get('name')} — GPA: {latest_sem.get('gpa4')}/4.00)**:\n{c_lines}"
+                )
+            if parts:
+                return "\n\n".join(parts)
+
         is_transcript_or_passed = any(k in norm for k in [
             'mon da dat', 'dat mon nao', 'dat nhung mon', 'bang diem chi tiet',
             'diem tung mon', 'ket qua cac mon', 'tất cả các môn', 'tat ca cac mon',
-            'xem bang diem', 'cac mon da hoc'
+            'xem bang diem', 'cac mon da hoc', 'diem so cac mon', 'diem cac mon',
+            'diem cua cac mon', 'diem nhung mon', 'diem tat ca cac mon',
+            'bang diem cua toi', 'bang diem cua em', 'cac mon toi da hoc',
+            'cac mon em da hoc', 'nhung mon toi da hoc', 'nhung mon em da hoc'
         ])
         if is_transcript_or_passed:
             sems_grades = student_data.get("semestersGrades", [])
@@ -1089,26 +1281,8 @@ def get_student_fallback_answer(
                     + "\n\n".join(sem_blocks)
                 )
 
-        if any(k in norm for k in ['diem mon', 'ket qua mon', 'may diem', 'mon ']) and not any(k in norm for k in ['gpa', 'cpa', 'ren luyen', 'xep loai', 'lich hoc', 'tkb', 'thoi khoa bieu', 'phong nao', 'may gio', 'co so nao', 'giang vien', 'ai day', 'thu 2', 'thu 3', 'thu 4', 'thu 5', 'thu 6', 'thu 7', 't2', 't3', 't4', 't5', 't6', 't7', 'hom nay', 'ngay mai', 'tuan nay', 'het han', 'han nop', 'han chot', 'deadline', 'bao cao']):
-            matched_courses = []
-            asking_course_grade = any(w in norm for w in ('diem', 'may diem', 'duoc may'))
-            generic_course_words = {
-                'lap', 'trinh', 'nhap', 'mon', 'dai', 'cuong', 'co', 'so', 'ky', 'thuat',
-                'cong', 'nghe', 'chuyen', 'de', 'thuc', 'tap', 'tot', 'nghiep', 'nang', 'cao',
-                'hoc', 'phan', 'he', 'thong', 'quan', 'tri', 'phan', 'tich', 'thiet', 'ke',
-                'tinh', 'toan', 'ung', 'dung', 'cang', 'bien'
-            }
-            for c in courses_detail:
-                c_code = c.get('code', '').lower()
-                c_name_norm = remove_accents(c.get('name', '').lower())
-                c_words = [w for w in c_name_norm.replace('&', ' ').replace('(', ' ').replace(')', ' ').split() if len(w) >= 3]
-                hit_count = sum(1 for w in c_words if w in norm)
-                distinctive_hit = any(
-                    w not in generic_course_words and len(w) >= 4 and re.search(r'\b' + re.escape(w) + r'\b', norm)
-                    for w in c_words
-                )
-                if (c_code and c_code in norm) or hit_count >= 2 or (asking_course_grade and distinctive_hit):
-                    matched_courses.append(c)
+        if any(k in norm for k in ['diem mon', 'ket qua mon', 'may diem', 'mon ', 'chuyen can', 'giua ky', 'cuoi ky']) and not any(k in norm for k in ['gpa', 'cpa', 'ren luyen', 'xep loai', 'lich hoc', 'tkb', 'thoi khoa bieu', 'phong nao', 'may gio', 'co so nao', 'giang vien', 'ai day', 'thu may', 'hoc thu may', 'buoi nao', 'may buoi', 'hoc o dau', 'hoc phong', 'thu 2', 'thu 3', 'thu 4', 'thu 5', 'thu 6', 'thu 7', 't2', 't3', 't4', 't5', 't6', 't7', 'hom nay', 'ngay mai', 'tuan nay', 'het han', 'han nop', 'han chot', 'deadline', 'bao cao']):
+            matched_courses = _find_matching_course_items(norm, courses_detail, name_key='name', code_key='code', require_grade_cue=True)
             if matched_courses:
                 lines = [
                     f"- [{c.get('semester')}] **{c.get('code')} - {c.get('name')}** ({c.get('credits')} TC): CC **{c.get('attendance')}** | GK **{c.get('midterm')}** | CK **{c.get('finalExam')}** → Tổng kết: **{c.get('score10')}/10** (**{c.get('scoreLetter')}** / {c.get('score4')}) — **{c.get('status')}**"
@@ -1121,19 +1295,25 @@ def get_student_fallback_answer(
             'tra cuu diem', 'xem diem', 'diem hien tai', 'diem cua toi', 'diem cua em',
             'ket qua hien tai', 'gpa hien tai', 'cpa hien tai', 'diem hoc ky',
             'xep loai cua toi', 'xep loai cua em', 'hoc luc cua toi', 'hoc luc cua em',
-            'toi dat loai', 'em dat loai', 'xep loai gi', 'hoc luc gi', 'xep loai hien tai'
+            'toi dat loai', 'em dat loai', 'xep loai gi', 'hoc luc gi', 'xep loai hien tai',
+            'he 10', 'he 4'
         ]
         if any(k in norm for k in gpa_query_indicators) or effective_intent == 'GPA':
+            gpa10 = student_data.get("gpa10", 0.0)
             passed_cnt = sum(1 for c in courses_detail if c.get("status") == "Đạt")
             failed_cnt = len(courses_detail) - passed_cnt
             course_summary = f" | Đã đạt **{passed_cnt}/{len(courses_detail)}** môn" + (f" (**{failed_cnt} môn chưa đạt**)" if failed_cnt else "") if courses_detail else ""
             return (
                 f"Kết quả học tập của **{name}** ({mssv}):\n"
-                f"- **GPA**: **{gpa4}/4.00** | **CPA tích lũy**: **{cpa4}/4.00**\n"
-                f"- **Xếp loại**: **{ranking}** | **Điểm rèn luyện**: **{tp}/100**{course_summary}."
+                f"- **GPA học kỳ**: **{gpa4}/4.00** (Hệ 10: **{gpa10}/10**) | **CPA tích lũy**: **{cpa4}/4.00**\n"
+                f"- **Xếp loại**: **{ranking}** | **Điểm rèn luyện**: **{tp}/100** | **Tín chỉ tích lũy**: **{acc:.0f}/{req:.0f} TC**{course_summary}."
             )
 
-        if any(k in norm for k in ['tin chi', 'tot nghiep', 'ra truong', 'tien do hoc']):
+        is_credit_progress_query = (
+            any(k in norm for k in ['tin chi', 'tot nghiep', 'ra truong', 'tien do hoc', 'tich luy', 'so tin'])
+            or bool(re.search(r'(?:bao\s+nhieu|may|them|thieu|tich\s+luy|da\s+hoc(?:\s+duoc)?|con(?:\s+thieu)?|tong\s+so)\s+tin\b', norm))
+        )
+        if is_credit_progress_query:
             pct = round((acc / req) * 100) if req > 0 else 0
             failed_courses = [c.get("name") for c in courses_detail if c.get("status") != "Đạt"]
             failed_line = (
@@ -1152,21 +1332,54 @@ def get_student_fallback_answer(
                 f"- **Chuẩn đầu ra bắt buộc**: TOEIC ≥ 500 (hoặc VSTEP Bậc 3/6), Tin học MOS (3 kỹ năng ≥ 700), chứng chỉ GDQP & đủ học phần GDTC."
             )
 
-        if any(k in norm for k in ['mon da dang ky', 'dang ky ky nay', 'da dang ky nhung mon', 'dang ky nhung mon nao', 'da dang ky hoc ky']):
+        if any(k in norm for k in [
+            'mon da dang ky', 'dang ky ky nay', 'da dang ky nhung mon', 'dang ky nhung mon nao',
+            'da dang ky hoc ky', 'dang hoc nhung mon', 'nhung mon dang hoc', 'cac mon dang hoc',
+            'mon toi dang hoc', 'mon em dang hoc', 'nhung mon toi dang hoc', 'nhung mon em dang hoc',
+            'cac mon toi dang hoc', 'cac mon em dang hoc', 'dang hoc mon nao', 'dang hoc mon gi',
+            'mon hoc ky nay', 'toi dang hoc nhung mon', 'em dang hoc nhung mon'
+        ]):
             if registered:
-                return f"Các học phần **{name}** đã đăng ký trong học kỳ này:\n" + "\n".join([f"- {c}" for c in registered])
+                return f"Các học phần **{name}** đang học (đã đăng ký) trong học kỳ này:\n" + "\n".join([f"- {c}" for c in registered])
 
-        if any(k in norm for k in ['mon ky toi', 'mon sap toi', 'ky sau hoc gi', 'hoc ky toi', 'ky sau em hoc', 'ky sau toi hoc']):
+        if any(k in norm for k in [
+            'mon ky toi', 'mon sap toi', 'ky sau hoc gi', 'hoc ky toi',
+            'ky sau em hoc', 'ky sau toi hoc', 'du kien hoc', 'ky toi hoc',
+            'ky toi toi hoc', 'ky toi em hoc'
+        ]):
             upcoming = student_data.get("upcomingCourses", [])
             if upcoming:
-                return f"Dự kiến các môn học kỳ tới của **{name}**:\n" + "\n".join([f"- {c}" for c in upcoming])
+                return f"Dự kiến các môn học kỳ tới của **{name}** ({mssv}):\n" + "\n".join([f"- {c}" for c in upcoming])
 
-        # Lịch học theo thứ cụ thể, lịch hôm nay/ngày mai hoặc lịch học tuần này
+        # Lịch học theo môn cụ thể, thứ cụ thể, cơ sở học hoặc lịch học tuần này
         target_day_info = _extract_weekday_filter(effective_query)
         is_today_schedule = any(k in norm for k in ['hom nay hoc gi', 'hom nay co hoc', 'hom nay toi co hoc', 'hom nay em co hoc', 'hom nay em hoc mon gi', 'hom nay toi hoc mon gi', 'hom nay hoc mon gi', 'lich hoc hom nay'])
         is_tomorrow_schedule = any(k in norm for k in ['ngay mai', 'mai em co hoc', 'mai toi co hoc', 'mai co hoc', 'mai hoc gi', 'mai hoc phong', 'mai em hoc'])
-        if target_day_info or is_today_schedule or is_tomorrow_schedule or any(k in norm for k in ['lich hoc', 'thoi khoa bieu', 'tkb', 'lich tuan nay', 'phong hoc', 'phong nao', 'nhung phong nao', 'tiet hoc', 'ca hoc', 'mon hoc tuan nay', 'lich cua toi', 'tuan nay hoc gi', 'tuan nay toi hoc', 'tuan nay em hoc', 'tuan nay co', 'day thu', 'giang vien']) or effective_intent == 'SCHEDULE':
+        if target_day_info or is_today_schedule or is_tomorrow_schedule or any(k in norm for k in [
+            'lich hoc', 'thoi khoa bieu', 'tkb', 'lich tuan nay', 'phong hoc', 'phong nao',
+            'nhung phong nao', 'tiet hoc', 'ca hoc', 'mon hoc tuan nay', 'lich cua toi',
+            'tuan nay hoc gi', 'tuan nay toi hoc', 'tuan nay em hoc', 'tuan nay co',
+            'day thu', 'giang vien', 'ai day', 'thu may', 'hoc thu may', 'may buoi',
+            'bao nhieu buoi', 'buoi hoc', 'co so nao'
+        ]) or effective_intent == 'SCHEDULE':
             if schedule:
+                matched_sch = _find_matching_course_items(norm, schedule, name_key='course', code_key='courseCode', require_grade_cue=False)
+                if matched_sch and not target_day_info and not is_today_schedule and not is_tomorrow_schedule:
+                    sch_lines = "\n".join([
+                        f"- **{item['day']}**: {item['course']} — {item['time']} | Phòng **{item['room']}** ({item.get('campus', '')}) | GV: {item.get('lecturer', '')}"
+                        for item in matched_sch
+                    ])
+                    return f"Lịch học môn **{matched_sch[0]['course']}** của **{name}**:\n{sch_lines}"
+
+                if 'co so nao' in norm and not target_day_info and not is_today_schedule and not is_tomorrow_schedule:
+                    campuses = list(dict.fromkeys(item.get('campus', '') for item in schedule if item.get('campus')))
+                    sch_lines = "\n".join([
+                        f"- **{item['day']}**: {item['course']} — Phòng **{item['room']}** ({item.get('campus', '')})"
+                        for item in schedule
+                    ])
+                    campus_txt = "; ".join(f"**{c}**" for c in campuses) if campuses else "Cơ sở 1"
+                    return f"Trong tuần này **{name}** học tại {campus_txt} ({len(schedule)} buổi):\n{sch_lines}"
+
                 wd_map = {
                     0: ('Thứ 2', ('thu 2', 't2')),
                     1: ('Thứ 3', ('thu 3', 't3')),
@@ -1212,21 +1425,17 @@ def get_student_fallback_answer(
             'thong tin ca nhan', 'ho so cua toi', 'ho so ca nhan', 'ly lich', 'que quan',
             'que toi', 'noi sinh', 'ngay sinh', 'lop cua toi', 'toi hoc lop', 'em hoc lop',
             'nganh cua toi', 'toi hoc nganh', 'em hoc nganh', 'khoa cua toi', 'toi hoc khoa',
-            'em hoc khoa', 'chuyen nganh cua toi', 'khen thuong', 'ngoai khoa', 'thanh tich',
+            'em hoc khoa', 'chuyen nganh', 'khen thuong', 'ngoai khoa', 'thanh tich',
             'email cua toi', 'sdt cua toi', 'so dien thoai cua toi', 'mssv cua toi',
-            'so dien thoai', 'email', 'he dao tao nao', 'hoc he dao tao', 'thuoc khoa nao',
-            'hoc o khoa nao', 'hoc khoa nao', 'lop nao', 'nganh gi', 'khoa nao'
+            'so dien thoai', 'email', 'he dao tao', 'bac dao tao', 'thuoc khoa',
+            'hoc o khoa nao', 'hoc khoa nao', 'lop nao', 'nganh gi', 'nganh nao', 'khoa nao',
+            'ten la gi', 'ten toi', 'ten em', 'ho ten', 'ma so sinh vien', 'mssv',
+            'gioi tinh', 'tinh trang hoc tap', 'trang thai hoc', 'trang thai sinh vien',
+            'tham gia hoat dong', 'clb', 'cau lac bo', 'ghi chu',
+            'toan bo thong tin', 'day du thong tin', 'tat ca thong tin',
+            'thong tin cua toi', 'thong tin cua em'
         ]):
-            sch_note = student_data.get("scholarshipNote") or "Không có"
-            return (
-                f"Thông tin hồ sơ sinh viên **{name}** (MSSV: **{mssv}**):\n"
-                f"- **Ngày sinh / Nơi sinh**: {student_data.get('birthDate', '')} — **{student_data.get('birthPlace', '')}**\n"
-                f"- **Email / SĐT**: {student_data.get('email', '')} | {student_data.get('phone', '')}\n"
-                f"- **Lớp / Khóa / Hệ**: **{student_data.get('classId', '')}** | Khóa **{student_data.get('cohort', '')}** | {student_data.get('trainingType', '')}\n"
-                f"- **Khoa / Ngành**: {student_data.get('faculty', '')} — **{student_data.get('major', '')}** (Chuyên ngành: {student_data.get('specialization', student_data.get('major', ''))})\n"
-                f"- **Học bổng / Khen thưởng**: {sch_note} | {student_data.get('awards', '')}\n"
-                f"- **Hoạt động ngoại khóa**: {student_data.get('extracurricular', '')}"
-            )
+            return _format_full_student_profile(student_data, is_parent=False)
 
         if effective_intent == 'INSURANCE' or any(k in norm for k in ['bao hiem', 'bhyt', 'vssid']):
             other_fees = student_data.get("otherFees", [])
@@ -1256,6 +1465,9 @@ def get_student_fallback_answer(
                 f"- Yêu cầu tích lũy: **{req:.0f} tín chỉ** (đã đạt **{acc:.0f} TC**, còn thiếu **{rem:.0f} TC**).\n"
                 f"- Bạn có thể bấm nút bên dưới để xem chi tiết cây môn học."
             )
+
+    if is_personal and student_data:
+        return _format_full_student_profile(student_data, is_parent=False)
 
     if filtered_kb:
         return get_guest_fallback_answer(effective_query, filtered_kb, history=history_dicts)
@@ -1354,7 +1566,11 @@ def get_parent_fallback_answer(
                 return f"Bài tập Elearning chưa nộp của cháu {name} ({len(pending)} bài):\n" + "\n".join(lines)
             return f"Cháu {name} đã hoàn thành toàn bộ bài tập Elearning, không có bài tồn đọng."
 
-        if any(k in norm for k in ['tin chi', 'tot nghiep', 'ra truong']):
+        is_parent_credit_query = (
+            any(k in norm for k in ['tin chi', 'tot nghiep', 'ra truong', 'tich luy', 'so tin'])
+            or bool(re.search(r'(?:bao\s+nhieu|may|them|thieu|tich\s+luy|da\s+hoc(?:\s+duoc)?|con(?:\s+thieu)?)\s+tin\b', norm))
+        )
+        if is_parent_credit_query:
             rem = student_data.get("remainingCredits", max(0.0, req - acc))
             failed_courses = [c.get("name") for c in student_data.get("coursesDetail", []) if c.get("status") != "Đạt"]
             failed_note = f"\n- **Môn chưa đạt**: {', '.join(failed_courses)}." if failed_courses else "\n- **Môn chưa đạt**: Không có."
@@ -1372,8 +1588,24 @@ def get_parent_fallback_answer(
                 return f"Các học phần chưa đạt của cháu {name}:\n" + "\n".join(lines)
             return f"Cháu {name} đã đạt **100%** các môn đã học, hiện không nợ môn nào."
 
+        if any(k in norm for k in ['cao nhat', 'thap nhat', 'tot nhat', 'kem nhat']) and any(k in norm for k in ['diem', 'mon']):
+            courses_detail = student_data.get("coursesDetail", [])
+            if courses_detail:
+                max_c = max(courses_detail, key=lambda c: c.get("score10", 0))
+                min_c = min(courses_detail, key=lambda c: c.get("score10", 99))
+                return (
+                    f"Thống kê điểm học phần nổi bật của cháu {name} (MSSV: **{mssv}**):\n"
+                    f"- **Môn cao nhất**: **{max_c.get('code')} - {max_c.get('name')}** (**{max_c.get('score10')}/10** / {max_c.get('scoreLetter')})\n"
+                    f"- **Môn thấp nhất**: **{min_c.get('code')} - {min_c.get('name')}** (**{min_c.get('score10')}/10** / {min_c.get('scoreLetter')})"
+                )
+
+        if any(k in norm for k in ['mon ky toi', 'mon sap toi', 'ky sau hoc gi', 'du kien hoc']):
+            upcoming = student_data.get("upcomingCourses", [])
+            if upcoming:
+                return f"Dự kiến các môn học kỳ tới của cháu {name}:\n" + "\n".join([f"- {c}" for c in upcoming])
+
         target_day_info = _extract_weekday_filter(effective_query)
-        if target_day_info or any(k in norm for k in ['lich hoc', 'thoi khoa bieu', 'tkb']):
+        if target_day_info or any(k in norm for k in ['lich hoc', 'thoi khoa bieu', 'tkb', 'buoi hoc', 'co so nao']):
             schedule = student_data.get("schedule", [])
             if schedule:
                 if target_day_info:
@@ -1386,21 +1618,22 @@ def get_parent_fallback_answer(
                 lines = [f"- **{s['day']}**: {s['course']} ({s['time']}, Phòng {s['room']}, {s.get('campus', '')})" for s in schedule]
                 return f"Lịch học tuần này của cháu {name}:\n" + "\n".join(lines)
 
-        if any(k in norm for k in ['diem', 'ket qua', 'ren luyen', 'hoc tap', 'gpa', 'cpa', 'xep loai']):
+        if any(k in norm for k in ['diem', 'ket qua', 'ren luyen', 'hoc tap', 'gpa', 'cpa', 'xep loai', 'he 10']):
+            gpa10 = student_data.get("gpa10", 0.0)
             return (
                 f"Kết quả học tập của cháu {name} (MSSV: **{mssv}**):\n"
-                f"- **GPA**: **{gpa4}/4.00** | **CPA**: **{cpa4}/4.00** (Xếp loại: **{ranking}**).\n"
+                f"- **GPA**: **{gpa4}/4.00** (Hệ 10: **{gpa10}/10**) | **CPA**: **{cpa4}/4.00** (Xếp loại: **{ranking}**).\n"
                 f"- **Điểm rèn luyện**: **{tp}/100** | Tín chỉ đã tích lũy: **{acc:.0f}/{req:.0f} TC**."
             )
 
-        if any(k in norm for k in ['lop', 'nganh', 'khoa', 'chuyen nganh', 'hoc bong', 'mien giam', 'ho so']):
-            sch_note = student_data.get("scholarshipNote") or "Không có"
-            return (
-                f"Thông tin hồ sơ của cháu {name} (MSSV: **{mssv}**):\n"
-                f"- **Lớp / Khóa**: **{student_data.get('classId', '')}** | Khóa **{student_data.get('cohort', '')}**\n"
-                f"- **Khoa / Ngành**: {student_data.get('faculty', '')} — **{student_data.get('major', '')}**\n"
-                f"- **Học bổng / Miễn giảm**: {sch_note}."
-            )
+        if any(k in norm for k in [
+            'lop', 'nganh', 'khoa', 'chuyen nganh', 'hoc bong', 'mien giam', 'ho so',
+            'thong tin', 'que quan', 'ngay sinh', 'ngoai khoa', 'khen thuong', 'email', 'so dien thoai'
+        ]):
+            return _format_full_student_profile(student_data, is_parent=True)
+
+    if is_personal and student_data:
+        return _format_full_student_profile(student_data, is_parent=True)
 
     if filtered_kb:
         return get_guest_fallback_answer(effective_query, filtered_kb, history=history_dicts)
@@ -1604,9 +1837,24 @@ async def chat_guest(req: ChatRequest, request: Request, db: Session = Depends(g
             }
         }
 
-    # 3. NLP & Gemini RAG
+    # 3. Kiểm tra cổng khóa phạm vi UTH -> NLP & Gemini RAG
     intent, conf = classify_intent(effective_query)
     matched = match_knowledge_items(effective_query, current_kb)
+    domain_gate = _check_out_of_scope_general_gate(effective_query, intent, matched, ctx_meta)
+    if domain_gate:
+        gate_intent, gate_reply, gate_engine = domain_gate
+        duration = int((time.time() - start) * 1000)
+        record_audit(db, "guest", client_ip, sanitized_query, False, gate_intent, gate_reply, duration)
+        return {
+            "success": True,
+            "data": {
+                "reply": gate_reply,
+                "citations": [],
+                "mode": "guest",
+                "metadata": {"intent": gate_intent, "confidence": 0.99, "engine": gate_engine, "latencyMs": duration}
+            }
+        }
+
     guest_system_prompt = build_personalized_system_prompt(
         "guest", effective_query, None, None, matched_kb=matched, query_scope="GENERAL"
     )
@@ -1794,6 +2042,27 @@ async def chat_student(req: ChatRequest, request: Request, db: Session = Depends
             history=clean_history, classified_intent=intent, is_personal_override=True
         )
     else:
+        domain_gate = _check_out_of_scope_general_gate(effective_query, intent, matched, ctx_meta)
+        if domain_gate:
+            gate_intent, gate_reply, gate_engine = domain_gate
+            duration = int((time.time() - start) * 1000)
+            record_audit(db, "student", client_ip, sanitized_query, False, gate_intent, gate_reply, duration)
+            return {
+                "success": True,
+                "data": {
+                    "reply": gate_reply,
+                    "citations": [],
+                    "mode": "authenticated",
+                    "metadata": {
+                        "intent": gate_intent,
+                        "confidence": 0.99,
+                        "engine": gate_engine,
+                        "latencyMs": duration,
+                        "action": None
+                    }
+                }
+            }
+
         llm_history = _filter_general_history(clean_history, student_name=student_name, mssv=student_ctx.mssv or "")
         student_system_prompt = build_personalized_system_prompt(
             "student", effective_query, student_ctx, live_student_data,
@@ -1983,6 +2252,21 @@ async def chat_parent(req: ChatRequest, request: Request, db: Session = Depends(
             effective_query, student_name, matched, live_student_data, is_personal_override=True, history=clean_history
         )
     else:
+        domain_gate = _check_out_of_scope_general_gate(effective_query, intent, matched, ctx_meta)
+        if domain_gate:
+            gate_intent, gate_reply, gate_engine = domain_gate
+            duration = int((time.time() - start) * 1000)
+            record_audit(db, "parent", client_ip, sanitized_query, False, gate_intent, gate_reply, duration)
+            return {
+                "success": True,
+                "data": {
+                    "reply": gate_reply,
+                    "citations": [],
+                    "mode": "parent",
+                    "metadata": {"intent": gate_intent, "confidence": 0.99, "engine": gate_engine, "latencyMs": duration}
+                }
+            }
+
         llm_history = _filter_general_history(clean_history, student_name=student_name, mssv=student_ctx.mssv or "")
         parent_system_prompt = build_personalized_system_prompt(
             "parent", effective_query, student_ctx, live_student_data,
@@ -2162,6 +2446,23 @@ async def chat_stream(req: ChatRequest, request: Request, db: Session = Depends(
         matched_kb=matched_for_prompt,
         query_scope=query_scope_str
     )
+
+    domain_gate = (
+        _check_out_of_scope_general_gate(effective_query, intent, matched_for_prompt, ctx_meta)
+        if not is_personal_data_query else None
+    )
+    if domain_gate:
+        gate_intent, gate_reply, gate_engine = domain_gate
+        async def gate_generator():
+            words = gate_reply.split(" ")
+            for i, w in enumerate(words):
+                chunk = w + (" " if i < len(words) - 1 else "")
+                yield f"data: {json.dumps({'chunk': chunk, 'done': False}, ensure_ascii=False)}\n\n"
+                await asyncio.sleep(0.01)
+            duration = int((time.time() - start) * 1000)
+            record_audit(db, user_role, client_ip, sanitized_query, False, gate_intent, gate_reply, duration)
+            yield f"data: {json.dumps({'done': True, 'intent': gate_intent, 'engine': gate_engine, 'latencyMs': duration}, ensure_ascii=False)}\n\n"
+        return StreamingResponse(gate_generator(), media_type="text/event-stream")
 
     async def sse_event_stream():
         full_accumulated = []

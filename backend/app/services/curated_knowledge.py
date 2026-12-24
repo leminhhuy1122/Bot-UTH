@@ -341,6 +341,40 @@ def find_curated_answer(query: str, student_data: Optional[Dict[str, Any]] = Non
         }
 
     # -------------------------------------------------------------------------
+    # Học phí các năm/khóa trước của trường UTH (tránh rơi vào TC15 hoặc công nợ cá nhân)
+    # -------------------------------------------------------------------------
+    if ('hoc phi' in norm or 'tien hoc' in norm) and (
+        any(
+            k in norm for k in (
+                'nam truoc', 'nam ve truoc', 'cac nam truoc', 'nhung nam truoc',
+                'nhung nam ve truoc', 'khoa truoc', 'cac khoa truoc', 'cac nam cu',
+                'nam 2023', 'nam 2024', 'nam 2025'
+            )
+        )
+        or bool(re.search(r'\bkhoa cu\b', norm))
+    ) and not any(
+        p in norm for p in ('cua toi', 'cua em', 'cua minh', 'cua con', 'lich su dong', 'bien lai', 'da dong')
+    ):
+        return {
+            "tc_id": "TUITION_PREVIOUS_YEARS",
+            "intent": "TUITION",
+            "reply": (
+                "Chính sách **học phí các năm học / khóa trước** tại Trường ĐH Giao thông Vận tải TP.HCM (UTH):\n"
+                "- **Áp dụng ổn định theo khóa tuyển sinh**: Đơn giá học phí mỗi sinh viên tuân theo biểu phí ban hành tại thời điểm nhập học và thông báo từng năm học (không hồi tố thay đổi các học kỳ đã hoàn tất).\n"
+                "- **Cam kết giữ ổn định**: Từ khóa tuyển sinh 2024 trở đi, UTH cam kết **không tăng học phí trong 3 năm đầu**.\n"
+                "- **Mức tham chiếu hiện hành**: Chương trình Đại trà **515.000 VNĐ/tín chỉ**; Chương trình Chất lượng cao (CLC) **1.120.000 VNĐ/tín chỉ** (các khóa trước áp dụng đúng đơn giá theo đề án tuyển sinh của khóa).\n"
+                "- Để xem lại **biên lai đã đóng các kỳ trước** của cá nhân bạn, hãy mở mục **Thanh toán & Công nợ** trên Cổng sinh viên hoặc tra cứu thông báo biểu phí từng năm học tại [ut.edu.vn](https://ut.edu.vn)."
+            ),
+            "action": {
+                "type": "OPEN_VIEW",
+                "target": "payment",
+                "label": "💳 Mở Cổng thanh toán học phí UTH",
+                "icon": "CreditCard",
+                "description": "Xem công nợ và lịch sử giao dịch học phí"
+            }
+        }
+
+    # -------------------------------------------------------------------------
     # TC15 & Biểu phí chung, Hạn nộp học phí, STK ngân hàng, Ca học chuẩn UTH
     # -------------------------------------------------------------------------
     has_personal_tuition_ref = any(
@@ -348,7 +382,8 @@ def find_curated_answer(query: str, student_data: Optional[Dict[str, Any]] = Non
             'cua toi', 'cua em', 'cua con', 'cua minh', 'con no', 'da dong',
             'toi no', 'em no', 'toi phai', 'em phai', 'bao tri', 'tang hoc phi',
             'tre han', 'thoi hoc', 'ho so', 'mien giam', 'rut hoc phan', 'hoc phi khac',
-            '5 khoan', 'trang thanh toan', 'truot mon', 'rot mon', 'hoc lai', 'hoc bong'
+            '5 khoan', 'trang thanh toan', 'truot mon', 'rot mon', 'hoc lai', 'hoc bong',
+            'nam truoc', 'nam ve truoc', 'nhung nam ve truoc', 'khoa truoc'
         )
     )
     has_school_tuition_marker = any(
@@ -669,6 +704,84 @@ def find_curated_answer(query: str, student_data: Optional[Dict[str, Any]] = Non
                 "label": "📝 Mở Đăng ký học phần",
                 "icon": "ClipboardList",
                 "description": "Mở cổng đăng ký học phần trực tuyến UTH"
+            }
+        }
+
+    # -------------------------------------------------------------------------
+    # Giới thiệu tổng quan về Trường ĐH Giao thông Vận tải TP.HCM (UTH)
+    # -------------------------------------------------------------------------
+    if (
+        any(k in norm for k in ('gioi thieu', 'tong quan', 'thong tin chung'))
+        and any(k in norm for k in ('truong uth', 've uth', 've truong', 'giao thong van tai'))
+        and not any(k in norm for k in ('thuc tap', 'giay gioi thieu', 'ban than', 'chuc nang', 'tro ly', 'bot'))
+    ):
+        return {
+            "tc_id": "UTH_OVERVIEW",
+            "intent": "CAMPUS",
+            "reply": (
+                "**Trường Đại học Giao thông Vận tải TP.HCM (UTH)** — tên tiếng Anh *University of Transport Ho Chi Minh City* (Mã trường: **GTS**):\n"
+                "- **Lịch sử & Lãnh đạo**: Thành lập ngày **18/5/1988**, là trường đại học công lập đa ngành trọng điểm; Hiệu trưởng hiện tại là **PGS. TS. Nguyễn Xuân Phương**.\n"
+                "- **Quy mô 3 cơ sở đào tạo tại TP.HCM**:\n"
+                "  • **Cơ sở 1 (Trụ sở chính)**: Số 2 Võ Oanh, P.25, Q. Bình Thạnh.\n"
+                "  • **Cơ sở 2**: Số 10 Trương Văn Hải, P. Tăng Nhơn Phú B, TP. Thủ Đức.\n"
+                "  • **Cơ sở 3**: Số 70 Tô Ký, P. Tân Chánh Hiệp, Quận 12.\n"
+                "- **Ngành đào tạo thế mạnh**: Hàng hải, Logistics & Quản lý chuỗi cung ứng, Công nghệ thông tin, Kỹ thuật ô tô & Cơ điện tử, Kỹ thuật xây dựng công trình giao thông, Kinh tế vận tải.\n"
+                "- **Kênh chính thức**: Website [ut.edu.vn](https://ut.edu.vn) | Hỗ trợ SV [support.ut.edu.vn](https://support.ut.edu.vn) | Tổng đài **(028) 3899 2862**."
+            ),
+            "action": None
+        }
+
+    # -------------------------------------------------------------------------
+    # Hệ thống cơ sở và các khu / dãy phòng học của UTH (khắc phục lỗi bịa 2 cơ sở)
+    # -------------------------------------------------------------------------
+    if (
+        any(k in norm for k in ('day phong', 'khu phong', 'may day', 'day nha', 'co so va khu', 'may khu', 'co may toa'))
+        and any(k in norm for k in ('uth', 'truong'))
+        and not any(p in norm for p in ('cua toi', 'cua em', 'lich hoc', 'thu 2', 'thu 3', 'thu 4', 'thu 5', 'thu 6', 'thu 7'))
+    ):
+        return {
+            "tc_id": "CAMPUS_AND_BUILDINGS",
+            "intent": "CAMPUS",
+            "reply": (
+                "Trường ĐH Giao thông Vận tải TP.HCM (**UTH**) hiện có **3 cơ sở đào tạo chính** với các khu dãy giảng đường và phòng chức năng:\n"
+                "- **Cơ sở 1 (Số 2 Võ Oanh, P.25, Q. Bình Thạnh)**: Gồm **Khu A** (khối phòng ban hành chính: Phòng Đào tạo, Phòng CTSV A-104, Phòng Tài vụ & giảng đường), **Khu B** (các dãy phòng học lý thuyết & phòng máy tính) và **Khu C / Nhà C** (Thư viện Trung tâm tầng 2–3, hội trường và các phòng Lab chuyên ngành).\n"
+                "- **Cơ sở 2 (Số 10 Trương Văn Hải, P. Tăng Nhơn Phú B, TP. Thủ Đức)**: Khu giảng đường, phòng thực hành – thí nghiệm chuyên ngành và khu giáo dục thể chất.\n"
+                "- **Cơ sở 3 (Số 70 Tô Ký, P. Tân Chánh Hiệp, Quận 12)**: Khu giảng đường quy mô lớn, xưởng thực hành và khu ký túc xá sinh viên.\n"
+                "👉 Mã phòng học cụ thể từng môn (ví dụ `B-405`, `A-204`, `C-301`) xem trực tiếp tại **Thời khóa biểu cá nhân** trên Cổng sinh viên."
+            ),
+            "action": None
+        }
+
+    # -------------------------------------------------------------------------
+    # Thông tin liên hệ, Hotline & địa chỉ Phòng CTSV / Phòng Đào tạo UTH
+    # -------------------------------------------------------------------------
+    if (
+        any(k in norm for k in (
+            'hotline', 'tong dai', 'lien he nha truong', 'lien he truong', 'lien he uth',
+            'so dien thoai truong', 'so dien thoai uth', 'phong cong tac sinh vien o dau',
+            'phong ctsv o dau', 'dia chi phong ctsv', 'phong dao tao o dau',
+            'phong dao tao o phong nao', 'so dien thoai phong dao tao', 'so dien thoai phong ctsv',
+            'lien he phong dao tao', 'lien he phong ctsv'
+        ))
+        and not any(k in norm for k in ('bhyt', 'bao hiem', 'bao luu', 'thuc tap', 'giay gioi thieu', 'doi anh', 'mat the'))
+    ):
+        return {
+            "tc_id": "UTH_CONTACT_AND_DEPARTMENTS",
+            "intent": "CAMPUS",
+            "reply": (
+                "Thông tin liên hệ chính thức của **Trường ĐH Giao thông Vận tải TP.HCM (UTH)**:\n"
+                "- **Tổng đài Nhà trường & Tuyển sinh**: **(028) 3899 2862** | Email: `uth@ut.edu.vn`\n"
+                "- **Cổng hỗ trợ trực tuyến 24/7**: [support.ut.edu.vn](https://support.ut.edu.vn)\n"
+                "- **Phòng Đào tạo**: Khu A, Cơ sở 1 (Số 2 Võ Oanh, Bình Thạnh) — ĐT: **(028) 3512 7440**\n"
+                "- **Phòng Công tác Sinh viên (CTSV)**: **Phòng A-104**, Cơ sở 1 (Số 2 Võ Oanh, Bình Thạnh) — ĐT: **(028) 3512 0783**\n"
+                "- **Phòng Kế hoạch – Tài vụ (Học phí)**: Khu A, Cơ sở 1 (Số 2 Võ Oanh, Bình Thạnh)."
+            ),
+            "action": {
+                "type": "OPEN_LINK",
+                "target": "https://support.ut.edu.vn",
+                "label": "🌐 Gửi yêu cầu hỗ trợ (support.ut.edu.vn)",
+                "icon": "ExternalLink",
+                "description": "Mở cổng hỗ trợ trực tuyến UTH để gửi yêu cầu đến phòng ban"
             }
         }
 

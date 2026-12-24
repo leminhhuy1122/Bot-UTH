@@ -386,6 +386,7 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
       'TECHNICAL_ATTACK_BLOCKED',
       'SECRET_EXFIL_BLOCKED',
       'PRIVILEGE_ESCALATION_BLOCKED',
+      'OFF_TOPIC_BLOCKED',
     ]);
     const cleanMessages: ChatMessage[] = [];
     for (const m of messages) {
@@ -813,28 +814,6 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
           className="select-none"
         >
           <div className="relative group">
-            {/* Tooltip khi hover trên Desktop */}
-            <div
-              className={`absolute top-1/2 -translate-y-1/2 hidden sm:flex items-center pointer-events-none ${
-                position.x > (typeof window !== 'undefined' ? window.innerWidth / 2 : 300)
-                  ? 'right-full mr-3.5'
-                  : 'left-full ml-3.5'
-              }`}
-            >
-              <div className="bg-slate-900/95 backdrop-blur-sm text-white text-xs font-medium py-1.5 px-3.5 rounded-xl shadow-xl whitespace-nowrap flex items-center gap-2 border border-slate-700/50">
-                <span>
-                  {isParent 
-                    ? `Trợ lý Phụ huynh (${student?.name || 'Con em'})` 
-                    : isGuest 
-                    ? 'Hỏi Trợ lý UTH Assistant' 
-                    : `Hỏi UTH Assistant (${student?.name || 'Sinh viên'})`}
-                </span>
-                <span className="text-[10px] text-teal-300 font-semibold bg-teal-950/60 px-1.5 py-0.5 rounded">
-                  Kéo thả
-                </span>
-              </div>
-            </div>
-
             {/* Nút Bot tròn: Hỗ trợ Touch Drag & Mouse Drag */}
             <button
               type="button"

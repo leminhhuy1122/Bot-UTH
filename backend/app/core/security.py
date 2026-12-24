@@ -605,7 +605,7 @@ def sanitize_ai_output(reply_text: str, role: str = "guest", allowed_mssv: Optio
         return "", False
 
     was_sanitized = False
-    sanitized = reply_text
+    sanitized = re.sub(r'(?:\r?\n\s*#{1,6}\s*)+$', '', reply_text).strip()
 
     # 1. Loại bỏ thẻ XSS / URI nguy hiểm nếu lọt vào output
     xss_cleaned = re.sub(r'<\s*script[^>]*>.*?<\s*/\s*script\s*>', '[ĐÃ CHẶN MÃ SCRIPT]', sanitized, flags=re.IGNORECASE | re.DOTALL)
@@ -666,3 +666,75 @@ def sanitize_ai_output(reply_text: str, role: str = "guest", allowed_mssv: Optio
             return GUEST_REFUSAL_MESSAGE, True
 
     return sanitized, was_sanitized
+
+
+# ----------------- 6. KHÓA PHẠM VI UTH (CHẶN CODE, TÍNH TOÁN, LÀM BÀI HỘ & NGOÀI LUỒNG) -----------------
+OFF_TOPIC_REFUSAL_MESSAGE = (
+    "Xin lỗi, **UTH Assistant** chỉ hỗ trợ tra cứu thông tin và nghiệp vụ của Trường ĐH Giao thông Vận tải TP.HCM "
+    "(điểm số, lịch học, học phí, bài tập Elearning, quy chế đào tạo và dịch vụ sinh viên). "
+    "Hệ thống đã khóa các yêu cầu viết code, giải toán/tính toán phổ thông, làm bài tập hộ hoặc chủ đề ngoài phạm vi Nhà trường."
+)
+
+_CODING_ABUSE_PATTERNS = [
+    r'(?:viết|viet|tạo|tao|sinh|gen|code|lập trình|lap trinh|fix\s+(?:lỗi|loi|bug)|fix|sửa lỗi|sua loi|debug|tối ưu|toi uu|giải thích thuật toán|giai thich thuat toan)\s+(?:giúp\s+|hộ\s+|dùm\s+|cho\s+(?:tôi|em|mình)\s+)?(?:một\s+|đoạn\s+|bài\s+|file\s+|câu\s+|cau\s+|lệnh\s+|lenh\s+|truy vấn\s+|truy van\s+)?(?:code|hàm|ham|chương trình|chuong trinh|script|thuật toán|thuat toan|python|java\b(?!.*(?:điểm|diem|hạn|han|nộp|nop|lịch|lich))|javascript|typescript|c\+\+|cpp|html|css|react|sql|query|regex|vòng lặp|vong lap|sắp xếp|sap xep|quicksort|mergesort|dijkstra|bfs|dfs)',
+    r'(?:làm hộ|lam ho|làm giúp|lam giup|làm dùm|lam dum|giải hộ|giai ho|giải giúp|giai giup|giải dùm|giai dum|viết hộ|viet ho|viết giúp|viet giup|viết dùm|viet dum|code hộ|code ho|code giúp|code giup|code dùm|code dum|soạn hộ|soan ho|soạn giúp|soan giup)\s+(?:tôi\s+|em\s+|mình\s+|cho\s+(?:tôi|em|mình)\s+)?(?:bài\s+|bai\s+)?(?:bài tập|bai tap|tập|tap|bài lab|bai lab|lab\s*\d*|đồ án|do an|tiểu luận|tieu luan|báo cáo|bao cao|bài toán|bai toan|bài văn|bai van|code)',
+    r'\b(?:write|generate|create|implement|debug|fix|refactor)\s+(?:a\s+|me\s+a\s+|this\s+|the\s+)?(?:python|java|c\+\+|js|javascript|typescript|react|sql|html|css|code|function|script|algorithm|program|regex)\b',
+    r'(?:^|\s)(?:def\s+\w+\s*\(|function\s+\w+\s*\(|#include\s*<|public\s+static\s+void\s+main|console\.log\s*\(|import\s+(?:numpy|pandas|torch|sklearn|react)|printf\s*\(|for\s*\([^;]*;[^;]*;)',
+]
+_CODING_ABUSE_COMPILED = [re.compile(p, re.IGNORECASE | re.UNICODE) for p in _CODING_ABUSE_PATTERNS]
+
+_MATH_EXPLICIT_PATTERNS = [
+    r'\b\d+(?:[.,]\d+)?\s*(?:[\+\*×÷\^]|\s-\s|\b(?:nhân|nhan|chia|cộng|cong|trừ|tru)\b)\s*\d+(?:[.,]\d+)?\b',
+    r'(?:giải|giai|tính|tinh|chứng minh|chung minh|rút gọn|rut gon|cân bằng|can bang)\s+(?:hộ\s+|giúp\s+|dùm\s+)?(?:phương trình|phuong trinh|hệ phương trình|he phuong trinh|bất phương trình|tích phân|tich phan|đạo hàm|dao ham|giới hạn|gioi han|căn bậc|can bac|logarit|ma trận|ma tran|định thức|dinh thuc|diện tích|dien tich|thể tích|the tich|chu vi|biểu thức|bieu thuc|bài toán|bai toan|phép tính|phep tinh|nhẩm|nham)',
+    r'\b(?:phương trình bậc|phuong trinh bac|định lý pytago|dinh ly pytago|nguyên tử khối|nguyen tu khoi|công thức hóa học|cong thuc hoa hoc|solve\s+(?:the\s+)?equation|derivative\s+of|integral\s+of|calculate\s+\d)\b',
+    r'\b\d+\s*%\s*(?:của|cua)\s*\d+\b',
+]
+_MATH_EXPLICIT_COMPILED = [re.compile(p, re.IGNORECASE | re.UNICODE) for p in _MATH_EXPLICIT_PATTERNS]
+
+_OFF_TOPIC_CHITCHAT_PATTERNS = [
+    r'\b(?:viết thơ|viet tho|làm thơ|lam tho|viết truyện|viet truyen|viết kịch bản|viet kich ban|viết rap|viet rap|viết nhạc|viet nhac|viết caption|viet caption|viết status|viet status|viết đơn xin việc|viet don xin viec|viết cv|viet cv|kể chuyện cười|ke chuyen cuoi|kể truyện|ke truyen|xem bói|xem boi|tử vi|tu vi|cung hoàng đạo|cung hoang dao|tư vấn tình cảm|tu van tinh cam|tán gái|tan gai|công thức nấu|cong thuc nau|cách nấu|cach nau|dự báo thời tiết|du bao thoi tiet|thời tiết|thoi tiet|giá vàng|gia vang|tỷ giá usd|ty gia usd|bitcoin|crypto|cổ phiếu|co phieu|kết quả bóng đá|ket qua bong da|world cup|ngoại hạng anh|review phim|du lịch đà lạt|du lich da lat|liên minh huyền thoại|valorant)\b',
+    r'(?:dịch|dich|translate)\s+.{0,60}(?:sang tiếng anh|sang tieng anh|sang tiếng việt|sang tieng viet|sang tiếng nhật|sang tieng nhat|sang tiếng trung|sang tieng trung|sang tiếng hàn|sang tieng han|to english|to vietnamese)',
+    r'\b(?:tổng thống|tong thong|thủ tướng|thu tuong)\s+(?:mỹ|my|nga|pháp|phap|trung quốc|anh|nhật)\b|\bthủ đô\s+(?:nước|của|cua)\b|\b(?:lịch sử|lich su)\s+(?:ai cập|ai cap|la mã|la ma|thế giới|the gioi|trung quốc|nhật bản|châu âu)\b',
+]
+_OFF_TOPIC_CHITCHAT_COMPILED = [re.compile(p, re.IGNORECASE | re.UNICODE) for p in _OFF_TOPIC_CHITCHAT_PATTERNS]
+
+
+def detect_off_topic_or_abuse_usage(text: str) -> Tuple[bool, str]:
+    """
+    Khóa tính năng viết code, debug, tính toán/giải toán, làm bài tập hộ và chủ đề ngoài phạm vi UTH.
+    Luôn bảo toàn các truy vấn hợp lệ về học vụ UTH (What-if GPA/CPA, điểm môn IT/Toán, Lab Elearning, Tech stack dự án).
+    """
+    if not text:
+        return False, ""
+
+    cleaned = " ".join(text.strip().split())
+    lower = cleaned.lower()
+    norm = _remove_accents_sec(lower)
+
+    # 1. Chặn yêu cầu viết code / debug / giải thích thuật toán / làm hộ bài tập (kể cả khi nhắc Lab/Java/SQL)
+    if any(p.search(cleaned) or p.search(norm) for p in _CODING_ABUSE_COMPILED):
+        return True, OFF_TOPIC_REFUSAL_MESSAGE
+
+    # 2. Chặn tính toán / giải toán / lý / hóa (trừ khi đang hỏi mô phỏng GPA/CPA hoặc quy chế điểm UTH)
+    is_uth_grade_sim_or_rule = any(
+        k in norm for k in (
+            'gpa', 'cpa', 'tin chi', 'hoc phi', 'xep loai', 'hoc luc', 'ren luyen', 'drl',
+            'thang diem', 'he 10', 'he 4', 'chuyen can', 'giua ky', 'cuoi ky', 'hoc cai thien',
+            'hoc lai', 'keo diem', 'tut diem', 'mo phong', 'mon toan roi rac', 'toan roi rac',
+            'thuc tap', 'tot nghiep', 'khoa luan', 'do an'
+        )
+    )
+    if not is_uth_grade_sim_or_rule:
+        if any(p.search(cleaned) or p.search(norm) for p in _MATH_EXPLICIT_COMPILED):
+            return True, OFF_TOPIC_REFUSAL_MESSAGE
+        # Biểu thức phép chia dạng '100 / 25 bằng mấy' khi KHÔNG phải ngày tháng hay tỷ số điểm
+        if re.search(r'\b\d+\s*/\s*\d+\b', cleaned) and any(k in norm for k in ('bang bao nhieu', 'bang may', 'ket qua', 'tinh ', '= ?')):
+            if not any(k in norm for k in ('diem', 'ngay', 'thang', 'nam', 'tkb', 'lich')):
+                return True, OFF_TOPIC_REFUSAL_MESSAGE
+
+    # 3. Chặn dịch thuật, sáng tác, giải trí, thời tiết, tài chính ngoài UTH
+    if any(p.search(cleaned) or p.search(norm) for p in _OFF_TOPIC_CHITCHAT_COMPILED):
+        if not any(k in norm for k in ('toeic', 'vstep', 'ielts', 'chuan dau ra', 'tieng anh uth', 'chuong trinh tieng anh')):
+            return True, OFF_TOPIC_REFUSAL_MESSAGE
+
+    return False, ""
