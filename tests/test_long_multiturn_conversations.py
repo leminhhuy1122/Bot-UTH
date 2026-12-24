@@ -105,7 +105,8 @@ def main():
     s1, s2, kb_items = _loader()
     db.close()
 
-    client = TestClient(app)
+    from tests.chat_sessions import authenticated_client
+    client = authenticated_client(app)
     total = 0
     passed = 0
 

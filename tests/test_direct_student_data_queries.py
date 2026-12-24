@@ -98,7 +98,8 @@ def main():
     sv3 = students["056204001234"]
     sv4 = students["056203009988"]
 
-    client = TestClient(app)
+    from tests.chat_sessions import authenticated_client
+    client = authenticated_client(app)
 
     cases = [
         # --- Tín chỉ nói tắt ("tín" không có "chỉ") trên nhiều SV ---

@@ -1426,28 +1426,17 @@ def generate_assignments_for_student(student: StudentProfile) -> list:
         ]
 
 
-def parse_or_generate_assignments(student: StudentProfile) -> list:
-    """Phân tích danh sách bài tập an toàn (hỗ trợ JSON string/list) và tự sinh nếu rỗng."""
-    if not student:
-        return []
-    raw_asms = getattr(student, "assignments", None)
-    parsed_asms = []
-    if isinstance(raw_asms, str):
+def parse_or_generate_assignments(student: StudentProfile, *, allow_missing: bool = False) -> list | None:
+    """Read stored data only. Demo generation belongs to the explicit seeding step."""
+    raw = getattr(student, "assignments", None)
+    if isinstance(raw, str):
         try:
-            loaded = json.loads(raw_asms)
-            if isinstance(loaded, list):
-                parsed_asms = loaded
-        except Exception:
-            parsed_asms = []
-    elif isinstance(raw_asms, list):
-        parsed_asms = raw_asms
-
-    if not parsed_asms:
-        try:
-            parsed_asms = generate_assignments_for_student(student)
-        except Exception:
-            parsed_asms = []
-    return parsed_asms
+            raw = json.loads(raw)
+        except ValueError:
+            raw = None
+    if isinstance(raw, list) and all(isinstance(item, dict) for item in raw):
+        return raw
+    return None if allow_missing else []
 
 
 def main():

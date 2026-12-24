@@ -5,6 +5,7 @@ UTH Assistant - Curated Knowledge & Test Case Resolution Engine
 """
 import re
 import unicodedata
+from backend.app.services.campus_data import LOCATIONS
 from typing import Optional, Dict, Any, List
 from backend.app.services.nlp_engine import normalize_student_slang
 
@@ -16,6 +17,32 @@ def remove_accents(text: str) -> str:
     text = re.sub(r'[\u0300-\u036f]', '', text)
     return text.replace('đ', 'd').replace('Đ', 'D')
 
+def campus_answer(norm: str) -> Optional[str]:
+    """A campus address is not evidence that a particular major is taught there."""
+    if re.search(r'\b(thu vien|gui xe|lich hoc|phong hoc|tiet hoc|ky tuc|day phong|co so du lieu|co so vat chat|kham suc khoe|khong len|uy quyen|giay chung nhan|phong nao)\b', norm):
+        return None
+    if not re.search(r'\b(co so|vo oanh|to ky|truong van hai|campus|cs[123])\b', norm):
+        return None
+    if re.search(r'\b(toi|em|minh|con|chau) (dang )?hoc (o |tai )?co so', norm):
+        return None
+    number = re.search(r'\b(?:co so|cs)\s*([123])\b', norm)
+    if number:
+        place = LOCATIONS[int(number[1]) - 1]
+        return f"**{place['name']}** ở {place['address']}."
+    if not re.search(r'\b(may|bao nhieu|nao|dau|dia chi|cac co so|nhung co so|quan 12|vo oanh|to ky|truong van hai)\b', norm):
+        return None
+    if re.search(r"\bco so (may|nao)\b",norm):
+        for i, street in enumerate(("vo oanh", "truong van hai", "to ky")):
+            if street in norm:
+                return f"Đó là **Cơ sở {i+1}**, địa chỉ {LOCATIONS[i]['address']}."
+    if "quan 12" in norm:
+        return f"**Cơ sở 3** ở {LOCATIONS[2]['address']}."
+    intro = f"UTH có **{len(LOCATIONS)} cơ sở** theo danh mục trên cổng sinh viên:"
+    if re.search(r'\b(nganh|ky su|chuyen nganh|sinh vien nganh)\b', norm):
+        intro = "Mình chưa có lịch phân cơ sở của ngành này. Bạn xem phòng học trên thời khóa biểu để xác nhận nhé. " + intro
+    return intro + "\n" + "\n".join(f"- **{loc['name']}**: {loc['address']}." for loc in LOCATIONS)
+
+
 def find_curated_answer(query: str, student_data: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """
     Đối soát câu hỏi với 21 kịch bản kiểm thử (TC01 - TC21) và quy chế đào tạo UTH.
@@ -26,6 +53,9 @@ def find_curated_answer(query: str, student_data: Optional[Dict[str, Any]] = Non
 
     raw_lower = query.lower().strip()
     norm = normalize_student_slang(remove_accents(raw_lower))
+    address = campus_answer(norm)
+    if address:
+        return {"reply": address, "intent": "CAMPUS", "tc_id": "CAMPUS", "action": None}
 
     # -------------------------------------------------------------------------
     # TC01: Học lại thì điểm có cải thiện và xóa điểm cũ không
@@ -201,7 +231,8 @@ def find_curated_answer(query: str, student_data: Optional[Dict[str, Any]] = Non
             "intent": "GPA",
             "reply": (
                 "Theo thang điểm đánh giá của trường, mức điểm GPA được quy đổi như sau:\n"
-                "- Thang điểm 4: Từ 3.60 đến 4.00.\n"
+                + ("- Giỏi (thang điểm 4): Từ 3.20 đến 3.59.\n" if 'gioi' in norm.split() else "")
+                + "- Xuất sắc · Thang điểm 4: Từ 3.60 đến 4.00.\n"
                 "- Thang điểm 10: Từ 9.0 đến 10.0.\n\n"
                 "📌 *Lưu ý*: Để đạt danh hiệu Sinh viên Xuất sắc, ngoài GPA ≥ 3.60 bạn cần có Điểm rèn luyện (ĐRL) từ 90 đến 100 điểm "
                 "và không bị điểm F ở bất kỳ học phần nào trong học kỳ."

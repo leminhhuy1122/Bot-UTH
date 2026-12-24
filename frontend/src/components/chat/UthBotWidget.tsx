@@ -19,7 +19,7 @@ import {
   Sparkles,
   Clock
 } from 'lucide-react';
-import { ChatMessage } from '../../types/uth';
+import type { ChatMessage, StudentAssignment } from '../../types/uth';
 import { useAuth } from '../../contexts/AuthContext';
 import { streamChatMessage } from '../../services/chatService';
 import { BotThinkingSkeleton } from '../common/Skeleton';
@@ -45,6 +45,8 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
   const [isMaximized, setIsMaximized] = useState(false);
   const [inputMessage, setInputMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const owner = role + ':' + (student?.mssv ?? '');
+  const [pending, setPending] = useState<{ owner: string; text: string }[]>([]);
   const abortControllerRef = useRef<AbortController | null>(null);
 
   // Vị trí kéo thả nổi của Bot trên màn hình (Hỗ trợ kéo thả tự do mọi vị trí trên mobile & desktop)
@@ -219,7 +221,7 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
       return {
         id: 'msg-welcome-parent',
         sender: 'bot',
-        text: `Kính chào Quý phụ huynh! Mình là **UTH Assistant**. Bạn cần tra cứu điểm số, thời khóa biểu hay học phí của sinh viên **${student?.name || 'con em'}**?`,
+        text: `Kính chào Quý phụ huynh! Anh chị muốn xem điểm, thời khóa biểu hay học phí của cháu **${student?.name || 'con em'}**?`,
         timestamp: timeStr,
       };
     }
@@ -233,10 +235,24 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
       };
     }
 
-    const pendingAsms = (student?.assignments || []).filter((a: any) => a.status === 'pending');
-    const urgentAsms = pendingAsms.filter((a: any) => (a.daysLeft ?? 99) <= 3);
-    const deadlineNote = urgentAsms.length > 0
-      ? ` 🚨 *Bài tập môn ${urgentAsms[0].courseName} sắp hết hạn (còn ${urgentAsms[0].daysLeft} ngày).*`
+    // Use the recorded deadline, since a cached daysLeft may refer to a prior week.
+    const now = Date.now();
+    const tasks: StudentAssignment[] = Array.isArray(student?.assignments) ? student.assignments : [];
+    const urgent = tasks
+      .filter(a => a.status === 'pending' && typeof a.deadline === 'string' && a.deadline)
+      .map(a => {
+        const raw = a.deadline.trim().replace(' ', 'T');
+        const iso = raw.length === 10 ? raw + 'T23:59:59' : raw;
+        const due = Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/i.test(iso) ? iso : iso + '+07:00');
+        return { course: a.courseName, due };
+      })
+      .filter(a => a.due >= now && a.due - now <= 72 * 3600000)
+      .sort((a,b) => a.due - b.due)[0];
+    const deadlineNote = urgent
+      ? ' Bài tập môn **' + urgent.course + '** đến hạn lúc ' +
+        new Date(urgent.due).toLocaleString('vi-VN', {
+          day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh'
+        }) + '.'
       : '';
 
     return {
@@ -256,7 +272,10 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
       abortControllerRef.current = null;
     }
     setIsLoading(false);
+    setInputMessage('');
+    setPending([]);
     setMessages([getWelcomeMessage()]);
+    return () => abortControllerRef.current?.abort();
   }, [role, session.parentStudent?.mssv, session.student?.mssv]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -319,16 +338,24 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
   }, [initialQuery]);
 
   const handleStopGenerating = () => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-    }
-    setIsLoading(false);
+    abortControllerRef.current?.abort();
   };
 
-  const handleSendMessage = async (textToSend?: string) => {
-    const query = (textToSend || inputMessage).trim();
-    if (!query || isLoading) return;
+  const handleSendMessage = (textToSend?: string) => {
+    const text = (textToSend || inputMessage).trim();
+    if (!text || pending.length >= 5) return;
+    setPending(prev => [...prev, { owner, text }]);
+    if (!textToSend) setInputMessage('');
+  };
+
+  // Wait for React to commit the previous answer before capturing history for the next turn.
+  useEffect(() => {
+    if (isLoading || abortControllerRef.current || !pending.length || pending[0].owner !== owner) return;
+    setPending(prev => prev.slice(1));
+    void startReply(pending[0].text);
+  }, [pending, isLoading, owner]);
+
+  const startReply = async (query: string) => {
 
     const currentTime = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
 
@@ -348,12 +375,11 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
     };
 
     setMessages((prev) => [...prev, userMsg, botPlaceholderMsg]);
-    if (!textToSend) setInputMessage('');
     setIsLoading(true);
 
     // Hỗ trợ tự động mở nếu người dùng ra lệnh trực tiếp ('mở lịch', 'mở tkb', 'mở bài tập', 'mở học phí')
     const lowerQuery = query.toLowerCase().trim();
-    if (lowerQuery.startsWith('mở ') || lowerQuery.includes('mở giúp') || lowerQuery.includes('mở cho tôi') || lowerQuery.includes('xem thời khóa biểu')) {
+    if (role === 'student' && (lowerQuery.startsWith('mở ') || lowerQuery.includes('mở giúp') || lowerQuery.includes('mở cho tôi') || lowerQuery.includes('xem thời khóa biểu'))) {
       if (lowerQuery.includes('lịch') || lowerQuery.includes('thời khóa biểu') || lowerQuery.includes('tkb')) {
         setTimeout(() => {
           window.dispatchEvent(new CustomEvent('uth:open-schedule'));
@@ -389,7 +415,7 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
       'OFF_TOPIC_BLOCKED',
     ]);
     const cleanMessages: ChatMessage[] = [];
-    for (const m of messages) {
+    for (const m of messages.slice(-80)) {
       if (m.id.startsWith('msg-welcome') || !m.text.trim()) continue;
       if (m.sender === 'bot' && (m.metadata?.isError || (m.metadata?.intent && blockedIntents.has(m.metadata.intent)))) {
         if (cleanMessages.length > 0 && cleanMessages[cleanMessages.length - 1].sender === 'user') {
@@ -401,10 +427,10 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
     }
 
     const history = cleanMessages
-      .slice(-12)
+      .slice(-40)
       .map((m) => ({
         role: m.sender === 'user' ? 'user' : 'model',
-        text: m.text,
+        text: m.text.slice(0, 600),
       }));
 
     // BẢO MẬT: Nếu là Khách hoặc chưa có MSSV hợp lệ, TUYỆT ĐỐI không gửi studentContext
@@ -433,19 +459,21 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
         },
         {
           onChunk: (chunk: string) => {
+            if (abortCtrl.signal.aborted) return;
             streamedText += chunk;
             setMessages((prev) =>
               prev.map((m) => (m.id === botMsgId ? { ...m, text: streamedText } : m))
             );
           },
           onDone: (metadata?: any) => {
+            if (abortControllerRef.current !== abortCtrl) return;
             setIsLoading(false);
             abortControllerRef.current = null;
-            if (metadata?.stopped) {
+            if (metadata?.stopped || abortCtrl.signal.aborted) {
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === botMsgId
-                    ? { ...m, text: m.text || '*(Đã dừng phản hồi)*', metadata: { ...m.metadata, isError: !m.text } }
+                    ? { ...m, text: '*(Đã dừng phản hồi)*', metadata: { ...m.metadata, isError: true } }
                     : m
                 )
               );
@@ -458,6 +486,7 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
             }
           },
           onError: (err: any) => {
+            if (abortControllerRef.current !== abortCtrl) return;
             console.warn('Lỗi stream chat:', err);
             setIsLoading(false);
             abortControllerRef.current = null;
@@ -466,14 +495,15 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === botMsgId
-                    ? { ...m, text: streamedText || '*(Đã dừng phản hồi)*', metadata: { ...m.metadata, isError: !streamedText } }
+                    ? { ...m, text: '*(Đã dừng phản hồi)*', metadata: { ...m.metadata, isError: true } }
                     : m
                 )
               );
               return;
             }
 
-            let fallbackText = streamedText;
+            // A partial amount, grade or date must never look like a verified answer.
+            let fallbackText = streamedText ? 'Phản hồi bị gián đoạn. Bạn gửi lại câu hỏi để mình kiểm tra nhé.' : '';
             if (!fallbackText) {
               if ((err?.status === 429 || err?.status === 400) && err?.message) {
                 fallbackText = err.message;
@@ -494,17 +524,13 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
         abortCtrl.signal
       );
     } catch {
+      if (abortControllerRef.current !== abortCtrl) return;
+      setMessages(prev => prev.map(m => m.id === botMsgId
+        ? { ...m, text: 'Không thể nhận câu trả lời. Bạn thử lại nhé.', metadata: { isError: true } }
+        : m));
       setIsLoading(false);
       abortControllerRef.current = null;
     }
-  };
-
-  const handleResetChat = () => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-    setIsLoading(false);
-    setMessages([getWelcomeMessage()]);
   };
 
   const handleExportChat = () => {
@@ -649,6 +675,8 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
 
   // Suy luận Action thông minh client-side đảm bảo luôn hiển thị nút tương tác
   const getMessageAction = (msg: ChatMessage) => {
+    if (msg.metadata?.isError) return null;
+    if (role !== 'student' && msg.metadata?.action?.type !== 'OPEN_LINK') return null;
     if (msg.metadata?.action) return msg.metadata.action;
     if (msg.sender !== 'bot' || !msg.text) return null;
 
@@ -817,6 +845,13 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
             {/* Nút Bot tròn: Hỗ trợ Touch Drag & Mouse Drag */}
             <button
               type="button"
+              onClick={(e) => {
+                // Keyboard and assistive technologies activate buttons without dragging.
+                if (e.detail === 0) {
+                  setIsOpen(true);
+                  setIsMinimized(false);
+                }
+              }}
               onTouchStart={handleTouchStart}
               onMouseDown={handleTouchStart}
               style={{ touchAction: 'none' }}
@@ -962,12 +997,16 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
 
               {/* Message Feed */}
               <div 
+                role="log"
+                aria-label="Hội thoại UTH Assistant"
+                aria-busy={isLoading}
                 className="flex-1 p-4 overflow-y-auto overscroll-contain space-y-4 bg-white text-xs touch-pan-y"
                 style={{ WebkitOverflowScrolling: 'touch' }}
               >
                 {messages.map((msg) => (
                   <div
                     key={msg.id}
+                    data-sender={msg.sender}
                     className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
                   >
                     <div className="flex items-start gap-2.5 max-w-[90%]">
@@ -1060,11 +1099,20 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
                       <span className="text-[11px] text-slate-400">
                         {msg.timestamp}
                       </span>
-                      {msg.metadata && msg.sender === 'bot' && (
-                        <span className="text-[9.5px] bg-emerald-50 text-emerald-800 border border-emerald-200/80 px-1.5 py-0.2 rounded font-mono">
-                          {msg.metadata.intent}
+                      {msg.sender === 'bot' && msg.metadata?.engine?.includes('LLM') && (
+                        <span className="text-[11px] font-medium text-teal-700" title="Câu trả lời có sử dụng mô hình AI trực tuyến">
+                          AI trực tuyến
                         </span>
                       )}
+                      {msg.sender === 'bot' && ['ATTENDANCE', 'REGISTRATION'].includes(msg.metadata?.intent ?? '') &&
+                        !!msg.metadata?.citations?.length && (
+                          <details className="text-xs text-slate-600">
+                            <summary className="cursor-pointer text-emerald-800">Tài liệu đối chiếu</summary>
+                            <ul className="mt-1 list-disc pl-4 space-y-1">
+                              {msg.metadata.citations.map((ref, i) => <li key={i}>{ref.question}</li>)}
+                            </ul>
+                          </details>
+                        )}
                     </div>
                   </div>
                 ))}
@@ -1107,6 +1155,14 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
 
               {/* Input Bar: Cố định đáy kèm Safe-Area cho iPhone & Android */}
               <div className="p-2.5 sm:p-3.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white border-t border-slate-100 shrink-0 touch-none">
+                {pending.length > 0 && (
+                  <div className="mb-2 flex items-center gap-2 px-1 text-xs text-slate-600">
+                    <span role="status" className="shrink-0">{pending.length} tin đang chờ</span>
+                    <span className="truncate">{pending[0].text}</span>
+                    <button type="button" onClick={() => setPending([])}
+                      className="ml-auto shrink-0 font-medium text-rose-700">Hủy hàng chờ</button>
+                  </div>
+                )}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -1126,14 +1182,14 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
                       type="text"
                       value={inputMessage}
                       onChange={(e) => setInputMessage(e.target.value)}
+                      aria-label="Câu hỏi cho UTH Assistant"
                       placeholder="Bạn muốn hỏi gì?"
                       className="w-full bg-transparent text-[16px] sm:text-[13.5px] text-slate-800 placeholder-slate-400 focus:outline-none"
-                      disabled={isLoading}
                     />
                   </div>
 
                   {/* Send / Stop button */}
-                  {isLoading ? (
+                  {isLoading && (
                     <button
                       type="button"
                       onClick={handleStopGenerating}
@@ -1142,16 +1198,15 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
                     >
                       <Square className="w-4 h-4 fill-current" />
                     </button>
-                  ) : (
-                    <button
-                      type="submit"
-                      disabled={!inputMessage.trim()}
-                      className="w-11 h-11 sm:w-10 sm:h-10 rounded-full bg-[#007062] hover:bg-[#005a4e] disabled:opacity-40 text-white flex items-center justify-center shrink-0 shadow-sm transition-all cursor-pointer active:scale-95"
-                      title="Gửi câu hỏi"
-                    >
-                      <Send className="w-4 h-4 -rotate-12 translate-x-0.5" />
-                    </button>
                   )}
+                  <button
+                    type="submit"
+                    disabled={!inputMessage.trim() || pending.length >= 5}
+                    className="w-11 h-11 sm:w-10 sm:h-10 rounded-full bg-[#007062] hover:bg-[#005a4e] disabled:opacity-40 text-white flex items-center justify-center shrink-0 shadow-sm transition-all cursor-pointer active:scale-95"
+                    title="Gửi câu hỏi"
+                  >
+                    <Send className="w-4 h-4 -rotate-12 translate-x-0.5" />
+                  </button>
                 </form>
               </div>
             </>

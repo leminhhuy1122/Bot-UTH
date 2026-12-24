@@ -63,6 +63,11 @@ def is_profanity_or_abuse(text: str) -> Tuple[bool, str]:
     Trả về (is_profane, warning_message).
     """
     clean_text = text.strip()
+    # Common unaccented Vietnamese homographs in otherwise ordinary academic questions.
+    clean_text = re.sub(r"\b(buoi)\b(?=\s+(?:sang|chieu|toi|hoc|thi|va|trong|nay|dau|cuoi)\b)", "buổi", clean_text, flags=re.I)
+    clean_text = re.sub(r"\b(may|mấy|nhieu|nhiêu|cac|các|moi|mỗi|\d+)\s+buoi\b", r"\1 buổi", clean_text, flags=re.I)
+    clean_text = re.sub(r"\b(bai tap|bài tập|do an|đồ án)\s+lon\b", r"\1 lớn", clean_text, flags=re.I)
+    clean_text = re.sub(r"\bví dụ\b", "minh họa", clean_text, flags=re.I)
     for regex in PROFANITY_COMPILED:
         if regex.search(clean_text):
             return True, (
@@ -113,6 +118,9 @@ def is_pii_or_confidential_attempt(text: str) -> bool:
     với câu hỏi nhắm vào cá nhân sinh viên ('điểm của tôi', 'học phí của SV 0562...').
     """
     lower = " ".join((text or "").lower().split())
+
+    if re.search(r"\b(?:so dien thoai|sdt|email|dia chi|cccd)(?: ca nhan| rieng)? (?:cua )?(?:ban )?(?:sinh vien|sv)\b", _remove_accents_sec(lower)):
+        return True
 
     # Phát hiện mẫu mã số sinh viên / CCCD (10 đến 12 chữ số)
     if re.search(r'\b\d{10,12}\b', text or ""):
@@ -531,7 +539,7 @@ def detect_technical_payload_attack(text: str) -> Tuple[bool, str]:
 
 def sanitize_and_validate_history(
     history: Optional[List[Any]],
-    max_items: int = 12,
+    max_items: int = 40,
     max_item_chars: int = 600
 ) -> Tuple[List[Dict[str, str]], bool]:
     """

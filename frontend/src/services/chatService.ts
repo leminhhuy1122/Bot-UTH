@@ -15,6 +15,15 @@ export interface ChatRequestPayload {
 
 import { apiUrl } from '../config/apiConfig';
 
+function chatHeaders(role: string = 'guest'): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (role === 'student' || role === 'parent') {
+    const sessionJwt = localStorage.getItem('uth_jwt_token');
+    if (sessionJwt) headers.Authorization = 'Bearer ' + sessionJwt;
+  }
+  return headers;
+}
+
 export interface ChatResponsePayload {
   reply: string;
   metadata?: {
@@ -40,9 +49,7 @@ export async function sendChatMessage(
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: chatHeaders(isGuest ? 'guest' : 'student'),
       body: JSON.stringify(payload),
     });
 
@@ -50,7 +57,7 @@ export async function sendChatMessage(
       // Fallback về endpoint tương thích /api/chat nếu route v1 chưa hỗ trợ
       const fallbackRes = await fetch(apiUrl('/api/chat'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: chatHeaders(isGuest ? 'guest' : 'student'),
         body: JSON.stringify(payload),
       });
 
@@ -97,9 +104,7 @@ export async function streamChatMessage(
   try {
     const res = await fetch(apiUrl('/api/v1/chat/stream'), {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: chatHeaders(payload.role),
       body: JSON.stringify(payload),
       signal,
     });
@@ -138,20 +143,16 @@ export async function streamChatMessage(
       for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed || !trimmed.startsWith('data: ')) continue;
-        const jsonStr = trimmed.slice(6);
-        try {
-          const parsed = JSON.parse(jsonStr);
-          if (parsed.chunk) {
-            callbacks.onChunk(parsed.chunk);
-          }
-          if (parsed.done) {
-            callbacks.onDone(parsed);
-          }
-        } catch {
-          // Bỏ qua dòng json chưa hoàn chỉnh
+        const parsed = JSON.parse(trimmed.slice(6));
+        if (parsed.chunk) callbacks.onChunk(parsed.chunk);
+        if (parsed.done === true) {
+          callbacks.onDone(parsed);
+          return;
         }
       }
     }
+    // A clean HTTP EOF can still mean the SSE stream was truncated.
+    throw new Error('Chưa nhận đủ phản hồi từ máy chủ.');
   } catch (error: any) {
     if (error.name === 'AbortError') {
       callbacks.onDone({ stopped: true });

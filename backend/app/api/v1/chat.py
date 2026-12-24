@@ -3,16 +3,14 @@ import logging
 from fastapi import APIRouter, HTTPException, Request, Depends, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from typing import List, Optional, Dict, Any
 import time
 import json
 import asyncio
 from sqlalchemy.orm import Session
 from backend.app.db.session import get_db
-from backend.app.models.audit import AuditLog
-from backend.app.models.user import StudentProfile
+from backend.app.models.user import StudentProfile, User
 import re
-from datetime import datetime, timedelta
+from datetime import datetime
 from backend.app.core.security import (
     is_pii_or_confidential_attempt, 
     GUEST_REFUSAL_MESSAGE,
@@ -44,15 +42,15 @@ from backend.app.services.nlp_engine import (
     find_fast_instant_answer,
     build_personalized_system_prompt,
     normalize_student_slang,
+    tokenize,
+    VIETNAMESE_STOP_WORDS,
     remove_accents,
     _clean_kb_answer
 )
-from backend.app.services.gemini_ai import (
-    generate_response, 
-    generate_stream_response, 
-    is_gemini_available
-)
-from backend.app.api.v1.admin import knowledge_base, bot_config, reload_knowledge_cache
+from backend.app.services.gemini_ai import generate_response
+from backend.app.services.dialogue import Answer, decide
+from backend.app.services.study_coach import SYSTEM, safe_suggestion, study_brief
+from backend.app.api.v1.admin import bot_config, reload_knowledge_cache
 from backend.app.services.curated_knowledge import find_curated_answer
 
 logger = logging.getLogger(__name__)
@@ -268,43 +266,97 @@ def _check_out_of_scope_general_gate(
     return None
 
 
-def _verify_optional_jwt_context(request: Request, role: str, student_ctx: Any) -> Optional[str]:
-    """Nếu client gửi kèm Bearer JWT, đối chiếu MSSV/subject để chống giả mạo studentContext."""
-    if role not in ("student", "parent") or not student_ctx:
-        return None
-    auth_header = request.headers.get("authorization") or request.headers.get("Authorization") or ""
-    if not auth_header.lower().startswith("bearer "):
-        return None
-    token = auth_header.split(" ", 1)[1].strip()
-    if not token:
-        return None
-    payload = decode_access_token(token)
-    if not payload:
+def _verify_chat_identity(request: Request, role: str, context: Any, db: Session) -> Optional[str]:
+    """Bind the requested profile to the authenticated session before accessing chat data."""
+    scheme, _, credentials = request.headers.get("authorization", "").partition(" ")
+    access_token = credentials.strip()
+    claims = decode_access_token(access_token) if scheme.lower() == "bearer" and access_token else None
+    if not claims:
+        return "Bạn đăng nhập lại giúp mình nhé. Mình cần xác nhận tài khoản trước khi tra cứu thông tin cá nhân."
+    subject = claims.get("sub")
+    if claims.get("role") != role or not subject or not context.mssv:
         return IDOR_REFUSAL_MESSAGE
-    token_mssv = str(payload.get("mssv") or payload.get("sub") or "").strip()
-    ctx_mssv = str(getattr(student_ctx, "mssv", "") or "").strip()
-    token_role = str(payload.get("role") or "").lower()
-    if token_role != "admin" and token_mssv and ctx_mssv and token_mssv != ctx_mssv:
+    if role == "parent":
+        # The parent verification endpoint issues a token scoped to one child.
+        owner = subject
+    else:
+        # Student login and quick login issue a user UUID. Older tokens used the student code.
+        account = db.query(User).filter(User.id == subject).first()
+        if not account:
+            account = db.query(User).filter(User.username == subject).first()
+        if not account or not account.is_active or account.role != "student":
+            return IDOR_REFUSAL_MESSAGE
+        owner = db.query(StudentProfile.mssv).filter_by(user_id=account.id).scalar()
+    if owner != context.mssv or claims.get("mssv", owner) != owner:
         return IDOR_REFUSAL_MESSAGE
     return None
 
 
-def _filter_general_history(history_items: List[Dict[str, str]], student_name: str = "", mssv: str = "") -> List[Dict[str, str]]:
-    """Khi câu hỏi hiện tại mang phạm vi GENERAL, lọc bỏ các lượt chứa dữ liệu cá nhân để chống rò rỉ ngữ cảnh vào LLM."""
-    filtered: List[Dict[str, str]] = []
-    st_name_low = (student_name or "").strip().lower()
-    st_mssv = (mssv or "").strip()
-    for item in history_items:
-        txt = item.get("text", "")
-        low = txt.lower()
-        if st_mssv and st_mssv in txt:
-            continue
-        if st_name_low and len(st_name_low) >= 4 and st_name_low in low:
-            continue
-        if any(m in low for m in ('công nợ hiện tại:', 'gpa tích lũy của', 'cpa tích lũy:', 'kính gửi quý phụ huynh, sinh viên')):
-            continue
-        filtered.append(item)
-    return filtered
+def _allow_verbatim_faq(query: str) -> bool:
+    """A requested summary needs the grounded answer path, even on a cache hit."""
+    return bot_config.get("enableFastCache", True) and not re.search(
+        r"\b(?:ngan gon|ngan thoi|tom tat|tung buoc)\b", remove_accents(query.lower())
+    )
+
+
+def _terms(text: str) -> set[str]:
+    return set(tokenize(remove_accents(text.lower()))) - VIETNAMESE_STOP_WORDS - {"ban","nhe","uth","truong"}
+
+
+async def _public_reply(role: str, query: str, matched: list, config: dict) -> Optional[str]:
+    """Paraphrase only the selected public FAQ. Never send raw input or history."""
+    sources = _filter_non_placeholder_kb(matched)
+    if not sources:
+        return None
+    source = sources[0]
+    question = source.get("question", "").strip()
+    evidence = source.get("answer", "").strip()
+    # The model sees the public question, so only use it when that question fits.
+    if not evidence or len(_terms(query) & _terms(question)) < 2:
+        return None
+    if any(d.get("question") == question and d.get("answer") != evidence for d in sources[1:]):
+        return None
+    # Leave payment instructions and contact details verbatim.
+    if re.search(r"https?://|@|\d{8,}|chuyển khoản|học phí|mật khẩu|tài khoản mẫu|API key|token", question + " " + evidence, re.I):
+        return None
+    normalized = remove_accents(query.lower())
+    style = "Trả lời trực tiếp, giữ nguyên các điều kiện trong nguồn."
+    if re.search(r"ngan gon|tom tat|ngan thoi", normalized):
+        style = "Tóm tắt trong một câu."
+    elif re.search(r"tung buoc|huong dan|lam sao|the nao", normalized):
+        style = "Hướng dẫn theo đúng trình tự trong nguồn. Viết liền mạch, không đánh số bước hoặc thêm lời mời."
+    instruction = build_personalized_system_prompt(role, question, matched_kb=[source], query_scope="GENERAL")
+    try:
+        reply = await asyncio.wait_for(generate_response(
+            prompt=f"{style}\n{question}", system_instruction=instruction, history=[],
+            temperature=min(config.get("temperature", 0.3), 0.3),
+            max_tokens=config.get("maxTokens", 220), role=role, use_cache=False,
+        ), timeout=7.5)
+    except (TimeoutError, OSError):
+        return None
+    except Exception:
+        logger.warning("Public FAQ generation failed. Using the local answer.")
+        return None
+    if not reply or re.search(r"CHUA_DU_DU_LIEU|https?://|www\.|@|\]\(", reply, re.I):
+        return None
+    def numbers(text):
+        return set(re.findall(r"\d+(?:[.,:/-]\d+)*%?", text))
+    qualifiers = r"\b(?:không|chưa|miễn|trừ|chỉ khi|bắt buộc|ít nhất|tối đa|trước|sau)\b"
+    def conditions(text):
+        # “Không gian” is a noun when present in the source, not a negative assertion.
+        value = text.lower()
+        if "không gian" in (question + " " + evidence).lower():
+            value = re.sub(r"\bkhông gian\b", " ", value)
+        return re.findall(qualifiers, value)
+    if conditions(reply) != conditions(evidence):
+        return None
+    if numbers(reply) != numbers(evidence):
+        return None
+    terms = _terms(reply)
+    if not terms or len(terms & _terms(evidence)) / len(terms) < 0.6:
+        return None
+    return reply.strip()
+
 
 class HistoryItem(BaseModel):
     role: str
@@ -349,6 +401,7 @@ def extract_live_student_data(st_record: StudentProfile) -> Dict[str, Any]:
     if st_record.schedule:
         for item in st_record.schedule:
             schedule_detail.append({
+                "date": item.get("date", ""),
                 "course": item.get("courseName", item.get("course", "")),
                 "courseCode": item.get("courseCode", ""),
                 "room": item.get("room", ""),
@@ -361,7 +414,7 @@ def extract_live_student_data(st_record: StudentProfile) -> Dict[str, Any]:
 
     # Phân tích danh sách bài tập (assignments) an toàn qua helper dùng chung
     from backend.app.db.seed_student_assignments import parse_or_generate_assignments
-    parsed_asms = parse_or_generate_assignments(st_record)
+    parsed_asms = parse_or_generate_assignments(st_record, allow_missing=True)
     extra = st_record.extra_data or {}
 
     return {
@@ -499,7 +552,13 @@ def get_guest_fallback_answer(query: str, matched_kb: list, history: Optional[Li
 
     # Chỉ trả về câu trả lời FAQ nếu câu hỏi thực sự phù hợp ngữ nghĩa
     if filtered_kb:
-        first_ans = filtered_kb[0].get("answer", "")
+        first = filtered_kb[0]
+        keywords = first.get("keywords") or []
+        if isinstance(keywords,str):
+            keywords = keywords.split(",")
+        if not (_terms(effective_query) & _terms(first.get("question","") + " " + " ".join(keywords))):
+            return "Mình chưa tìm thấy thông tin phù hợp. Bạn cho mình biết rõ hơn nội dung cần tra ở UTH nhé."
+        first_ans = first.get("answer", "")
         # Nếu FAQ nói về phạt nợ học phí / khóa tài khoản portal nhưng người dùng không hỏi về nợ/phạt -> chặn lại
         if any(w in first_ans for w in ['Khóa trang cá nhân', 'Trừ điểm rèn luyện', 'Hủy danh sách môn học']):
             if not any(w in lower for w in ['khóa', 'kỷ luật', 'phạt', 'nợ', 'học phí', 'hậu quả', 'trễ hạn']):
@@ -1123,7 +1182,7 @@ def get_student_fallback_answer(
             )
 
         if is_assignment_query:
-            asms = student_data.get("assignments", [])
+            asms = (student_data.get("assignments") or [])
 
             if any(k in norm for k in ['nop o dau', 'nop bai o dau', 'nop bai tap o dau', 'lam sao nop', 'cach nop', 'cach nop bai', 'cho nop', 'noi nop', 'nop nhu the nao']) or ('nop' in norm and any(p in norm for p in ('bam vao dau', 'vao dau', 'o dau', 'muc nao', 'cho nao', 'nut nao'))):
                 return (
@@ -1467,7 +1526,7 @@ def get_student_fallback_answer(
             )
 
     if is_personal and student_data:
-        return _format_full_student_profile(student_data, is_parent=False)
+        return "Bạn muốn tra cứu điểm, lịch học, học phí hay một mục cụ thể trong hồ sơ?"
 
     if filtered_kb:
         return get_guest_fallback_answer(effective_query, filtered_kb, history=history_dicts)
@@ -1559,7 +1618,7 @@ def get_parent_fallback_answer(
                 )
 
         if any(k in norm for k in ['bai tap', 'deadline', 'elearning', 'han nop']):
-            asms = student_data.get("assignments", [])
+            asms = (student_data.get("assignments") or [])
             pending = sorted([a for a in asms if a.get("status") == "pending"], key=lambda x: x.get("daysLeft", 999))
             if pending:
                 lines = [f"- **{a.get('courseName')}**: {a.get('title')} (Hạn: **{a.get('deadline')}**, còn {a.get('daysLeft', 0)} ngày)" for a in pending]
@@ -1633,7 +1692,7 @@ def get_parent_fallback_answer(
             return _format_full_student_profile(student_data, is_parent=True)
 
     if is_personal and student_data:
-        return _format_full_student_profile(student_data, is_parent=True)
+        return "Anh chị muốn xem điểm, lịch học hay học phí của cháu ạ?"
 
     if filtered_kb:
         return get_guest_fallback_answer(effective_query, filtered_kb, history=history_dicts)
@@ -1755,6 +1814,41 @@ def resolve_response_action(query: str, reply: str) -> Optional[Dict[str, Any]]:
     return None
 
 # ----------------- 1. ENDPOINT CHAT GUEST -----------------
+async def _dialogue_result(query, history, role, student, kb, db, client_ip, start):
+    engine = "UTH Dialogue"
+    brief = study_brief(query, history, role) if student or role == "guest" else None
+    if brief:
+        suggestion = None
+        if brief.prompt:
+            try:
+                suggestion = await asyncio.wait_for(generate_response(
+                    prompt=brief.prompt, system_instruction=SYSTEM, history=[],
+                    temperature=0.45, max_tokens=300, role=role, use_cache=False,
+                ), timeout=9)
+            except Exception:
+                logger.warning("Study coach unavailable. Using local suggestion.")
+        if safe_suggestion(suggestion):
+            engine = "UTH Study + LLM"
+        else:
+            suggestion = brief.fallback
+        answer = Answer("STUDY_COACH", "\n\n".join(filter(None,[brief.heading, suggestion])))
+    else:
+        answer = decide(query, history, role, student, kb)
+    if not answer:
+        return None
+    reply, changed = sanitize_ai_output(answer.text, role=role, allowed_mssv=(student or {}).get("mssv"))
+    duration = int((time.time() - start) * 1000)
+    record_audit(db, role, client_ip, query, changed, answer.intent, reply, duration)
+    action_key = {"ASSIGNMENTS":"bài tập", "SCHEDULE":"lịch học", "TUITION":"học phí",
+                  "SERVICE":"dịch vụ"}.get(answer.intent)
+    action = resolve_response_action(action_key, reply) if action_key and role=="student" and not changed else None
+    references = [{"title": "Tài liệu UTH", "question": q} for q in answer.sources]
+    return {"success": True, "data": {"reply": reply, "citations": references,
+            "mode": "authenticated" if role=="student" else role,
+            "metadata": {"intent": answer.intent, "engine": engine if not changed else "UTH Dialogue",
+                         "latencyMs": duration, "action": action}}}
+
+
 @router.post("/v1/chat/guest")
 @router.post("/chat/guest")
 async def chat_guest(req: ChatRequest, request: Request, db: Session = Depends(get_db)):
@@ -1798,6 +1892,10 @@ async def chat_guest(req: ChatRequest, request: Request, db: Session = Depends(g
         }
 
     current_kb = get_current_kb(db)
+    dialogue = await _dialogue_result(sanitized_query, clean_history, "guest", None, current_kb, db, client_ip, start)
+    if dialogue:
+        return dialogue
+
     curated = find_curated_answer(effective_query)
     if curated:
         duration = int((time.time() - start) * 1000)
@@ -1818,7 +1916,7 @@ async def chat_guest(req: ChatRequest, request: Request, db: Session = Depends(g
             }
         }
 
-    fast_ans = find_fast_instant_answer(effective_query, current_kb, history=clean_history) if bot_config.get("enableFastCache", True) else None
+    fast_ans = find_fast_instant_answer(effective_query, current_kb, history=clean_history) if _allow_verbatim_faq(effective_query) else None
     if fast_ans:
         duration = int((time.time() - start) * 1000)
         record_audit(db, "guest", client_ip, sanitized_query, False, fast_ans["intent"], fast_ans["reply"], duration)
@@ -1855,22 +1953,8 @@ async def chat_guest(req: ChatRequest, request: Request, db: Session = Depends(g
             }
         }
 
-    guest_system_prompt = build_personalized_system_prompt(
-        "guest", effective_query, None, None, matched_kb=matched, query_scope="GENERAL"
-    )
-
-    reply = await generate_response(
-        prompt=effective_query,
-        system_instruction=guest_system_prompt,
-        history=clean_history,
-        temperature=bot_config.get("temperature", 0.3),
-        max_tokens=bot_config.get("maxTokens", 220),
-        role="guest",
-        cache_scope="general",
-        use_cache=not ctx_meta.get("is_rewritten")
-    )
-
-    used_gemini = reply is not None
+    reply = await _public_reply("guest", effective_query, matched, bot_config)
+    used_llm = bool(reply)
     if not reply:
         reply = get_guest_fallback_answer(effective_query, matched, history=clean_history)
 
@@ -1889,7 +1973,7 @@ async def chat_guest(req: ChatRequest, request: Request, db: Session = Depends(g
             "metadata": {
                 "intent": intent,
                 "confidence": conf,
-                "engine": "Google Gemini 3.5 + Python NLP RAG (Guest)" if used_gemini else "Python NLP Template (Guest)",
+                "engine": "UTH FAQ + LLM (Guest)" if used_llm else "Python NLP Template (Guest)",
                 "latencyMs": duration
             }
         }
@@ -1930,7 +2014,7 @@ async def chat_student(req: ChatRequest, request: Request, db: Session = Depends
         }
 
     # 2. Nạp dữ liệu cá nhân thực tế của sinh viên & kiểm tra JWT / IDOR TRƯỚC
-    jwt_mismatch = _verify_optional_jwt_context(request, "student", student_ctx)
+    jwt_mismatch = _verify_chat_identity(request, "student", student_ctx, db)
     if jwt_mismatch:
         duration = int((time.time() - start) * 1000)
         record_audit(db, "student", client_ip, sanitized_query, True, "IDOR_BLOCKED", jwt_mismatch, duration)
@@ -1987,6 +2071,10 @@ async def chat_student(req: ChatRequest, request: Request, db: Session = Depends
                 }
             }
 
+    dialogue = await _dialogue_result(sanitized_query, clean_history, "student", live_student_data, current_kb, db, client_ip, start)
+    if dialogue:
+        return dialogue
+
     intent, conf = classify_intent(effective_query)
     matched = match_knowledge_items(effective_query, current_kb)
     is_personal_data_query = (live_student_data is not None) and is_personal_student_query(effective_query, intent, clean_history)
@@ -2013,7 +2101,7 @@ async def chat_student(req: ChatRequest, request: Request, db: Session = Depends
         }
 
     # 3.5 Fast In-Memory Cache chỉ chạy cho câu hỏi FAQ chung (KHÔNG chạy cho câu hỏi cá nhân)
-    if not is_personal_data_query and bot_config.get("enableFastCache", True):
+    if not is_personal_data_query and _allow_verbatim_faq(effective_query):
         fast_ans = find_fast_instant_answer(effective_query, current_kb, is_personal_context=True, history=clean_history)
         if fast_ans:
             duration = int((time.time() - start) * 1000)
@@ -2034,7 +2122,7 @@ async def chat_student(req: ChatRequest, request: Request, db: Session = Depends
                 }
             }
 
-    used_gemini = False
+    used_llm = False
     if is_personal_data_query:
         # Trả lời tức thì từ CSDL sinh viên (< 20ms), không chờ mạng cloud
         reply = get_student_fallback_answer(
@@ -2063,30 +2151,8 @@ async def chat_student(req: ChatRequest, request: Request, db: Session = Depends
                 }
             }
 
-        llm_history = _filter_general_history(clean_history, student_name=student_name, mssv=student_ctx.mssv or "")
-        student_system_prompt = build_personalized_system_prompt(
-            "student", effective_query, student_ctx, live_student_data,
-            matched_kb=matched, query_scope="GENERAL"
-        )
-        try:
-            # Bọc timeout 3.0s tránh nghẽn mạng
-            reply = await asyncio.wait_for(
-                generate_response(
-                    prompt=effective_query,
-                    system_instruction=student_system_prompt,
-                    history=llm_history,
-                    temperature=bot_config.get("temperature", 0.3),
-                    max_tokens=bot_config.get("maxTokens", 220),
-                    role="student",
-                    cache_scope="general",
-                    use_cache=not ctx_meta.get("is_rewritten")
-                ),
-                timeout=3.0
-            )
-            used_gemini = reply is not None
-        except Exception:
-            reply = None
-
+        reply = await _public_reply("student", effective_query, matched, bot_config)
+        used_llm = bool(reply)
         if not reply:
             reply = get_student_fallback_answer(
                 effective_query, student_name, matched, live_student_data,
@@ -2109,7 +2175,7 @@ async def chat_student(req: ChatRequest, request: Request, db: Session = Depends
             "metadata": {
                 "intent": intent,
                 "confidence": conf,
-                "engine": "Google Gemini 3.5 + Python NLP RAG (Student)" if used_gemini else "Python NLP Template (Student)",
+                "engine": "UTH FAQ + LLM (Student)" if used_llm else "Python NLP Template (Student)",
                 "latencyMs": duration,
                 "action": resolve_response_action(effective_query, reply)
             }
@@ -2150,7 +2216,12 @@ async def chat_parent(req: ChatRequest, request: Request, db: Session = Depends(
             }
         }
 
-    # 2. Nạp dữ liệu cá nhân con em TRƯỚC & kiểm tra IDOR
+    denial = _verify_chat_identity(request, "parent", student_ctx, db)
+    if denial:
+        record_audit(db, "parent", client_ip, sanitized_query, True, "IDOR_BLOCKED", denial, 0)
+        return {"success": True, "data": {"reply": denial, "citations": [], "mode": "parent",
+                "metadata": {"intent": "IDOR_BLOCKED", "engine": "JWT Guard"}}}
+
     current_kb = get_current_kb(db)
     live_student_data = None
     if student_ctx.mssv:
@@ -2202,6 +2273,10 @@ async def chat_parent(req: ChatRequest, request: Request, db: Session = Depends(
                 }
             }
 
+    dialogue = await _dialogue_result(sanitized_query, clean_history, "parent", live_student_data, current_kb, db, client_ip, start)
+    if dialogue:
+        return dialogue
+
     intent, conf = classify_intent(effective_query)
     matched = match_knowledge_items(effective_query, current_kb)
     is_personal_data_query = (live_student_data is not None) and is_personal_student_query(effective_query, intent, clean_history)
@@ -2226,7 +2301,7 @@ async def chat_parent(req: ChatRequest, request: Request, db: Session = Depends(
             }
         }
 
-    if not is_personal_data_query and bot_config.get("enableFastCache", True):
+    if not is_personal_data_query and _allow_verbatim_faq(effective_query):
         fast_ans = find_fast_instant_answer(effective_query, current_kb, is_personal_context=True, history=clean_history)
         if fast_ans:
             duration = int((time.time() - start) * 1000)
@@ -2247,7 +2322,7 @@ async def chat_parent(req: ChatRequest, request: Request, db: Session = Depends(
             }
 
     if is_personal_data_query:
-        used_gemini = False
+        used_llm = False
         reply = get_parent_fallback_answer(
             effective_query, student_name, matched, live_student_data, is_personal_override=True, history=clean_history
         )
@@ -2267,22 +2342,8 @@ async def chat_parent(req: ChatRequest, request: Request, db: Session = Depends(
                 }
             }
 
-        llm_history = _filter_general_history(clean_history, student_name=student_name, mssv=student_ctx.mssv or "")
-        parent_system_prompt = build_personalized_system_prompt(
-            "parent", effective_query, student_ctx, live_student_data,
-            matched_kb=matched, query_scope="GENERAL"
-        )
-        reply = await generate_response(
-            prompt=effective_query,
-            system_instruction=parent_system_prompt,
-            history=llm_history,
-            temperature=bot_config.get("temperature", 0.3),
-            max_tokens=bot_config.get("maxTokens", 220),
-            role="parent",
-            cache_scope="general",
-            use_cache=not ctx_meta.get("is_rewritten")
-        )
-        used_gemini = reply is not None
+        reply = await _public_reply("parent", effective_query, matched, bot_config)
+        used_llm = bool(reply)
         if not reply:
             reply = get_parent_fallback_answer(
                 effective_query, student_name, matched, live_student_data, is_personal_override=False, history=clean_history
@@ -2304,7 +2365,7 @@ async def chat_parent(req: ChatRequest, request: Request, db: Session = Depends(
             "metadata": {
                 "intent": intent,
                 "confidence": conf,
-                "engine": "Google Gemini 3.5 + Python NLP RAG (Parent)" if used_gemini else "Python NLP Template (Parent)",
+                "engine": "UTH FAQ + LLM (Parent)" if used_llm else "Python NLP Template (Parent)",
                 "latencyMs": duration
             }
         }
@@ -2314,260 +2375,31 @@ async def chat_parent(req: ChatRequest, request: Request, db: Session = Depends(
 @router.post("/v1/chat/stream")
 @router.post("/chat/stream")
 async def chat_stream(req: ChatRequest, request: Request, db: Session = Depends(get_db)):
-    """
-    Endpoint phản hồi Streaming (Server-Sent Events - SSE).
-    Tích hợp lá chắn an ninh đa tầng + Fast Cache + Gemini Streaming thời gian thực.
-    """
-    client_ip = request.client.host if request.client else "127.0.0.1"
-    start = time.time()
-    user_role = req.role or "guest"
-    student_ctx = req.studentContext or req.student_context
-    target_mssv = getattr(student_ctx, "mssv", None) if student_ctx else None
+    """Use the same authorized answer for REST and SSE. Validate before emitting any text."""
+    handlers = {"guest": chat_guest, "student": chat_student, "parent": chat_parent}
+    role = req.role or "guest"
+    if role not in handlers:
+        raise HTTPException(status_code=400, detail="Vai trò không hợp lệ.")
+    result = await handlers[role](req, request, db)
+    data = result["data"]
+    ctx = req.studentContext or req.student_context
+    allowed = ctx.mssv if ctx and role != "guest" else None
+    answer, changed = sanitize_ai_output(data["reply"], role=role, allowed_mssv=allowed)
+    meta = dict(data.get("metadata") or {})
+    if changed:
+        meta.pop("action", None)
 
-    # 1. Lá chắn an ninh đa tầng
-    sec_threat, sanitized_query = verify_and_filter_security(
-        req.message, user_role, client_ip, db, history=req.history, actor_key=target_mssv
-    )
-    if sec_threat:
-        if sec_threat.get("status_code") == 429:
-            raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=sec_threat["reply"])
-        if sec_threat.get("status_code") == 400:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=sec_threat["reply"])
-        async def sec_generator():
-            words = sec_threat["reply"].split(" ")
-            for i, w in enumerate(words):
-                chunk = w + (" " if i < len(words) - 1 else "")
-                yield f"data: {json.dumps({'chunk': chunk, 'done': False}, ensure_ascii=False)}\n\n"
-                await asyncio.sleep(0.015)
-            yield f"data: {json.dumps({'done': True, 'intent': sec_threat['intent'], 'engine': sec_threat.get('engine', 'Security Shield')}, ensure_ascii=False)}\n\n"
-        return StreamingResponse(sec_generator(), media_type="text/event-stream")
+    async def events():
+        for offset in range(0, len(answer), 48):
+            chunk = {"chunk": answer[offset:offset + 48], "done": False}
+            yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+            await asyncio.sleep(0)
+        end = {**meta, "mode": role, "done": True, "citations": data.get("citations", [])}
+        yield f"data: {json.dumps(end, ensure_ascii=False)}\n\n"
 
-    # 2. Kiểm tra JWT / lấy dữ liệu cá nhân thực tế & giải tham chiếu đa lượt TRƯỚC Fast Cache
-    current_kb = get_current_kb(db)
-    live_student_data = None
-    if target_mssv and user_role in ["student", "parent"]:
-        live_student_data = get_cached_live_student_data(target_mssv, db)
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
-    if user_role in ["student", "parent"]:
-        jwt_mismatch = _verify_optional_jwt_context(request, user_role, student_ctx)
-        idor_msg = jwt_mismatch or detect_other_student_idor(
-            sanitized_query,
-            allowed_mssv=target_mssv,
-            allowed_name=live_student_data["name"] if live_student_data else getattr(student_ctx, "name", None)
-        )
-        if idor_msg:
-            async def idor_generator():
-                words = idor_msg.split(" ")
-                for i, w in enumerate(words):
-                    chunk = w + (" " if i < len(words) - 1 else "")
-                    yield f"data: {json.dumps({'chunk': chunk, 'done': False}, ensure_ascii=False)}\n\n"
-                    await asyncio.sleep(0.01)
-                duration = int((time.time() - start) * 1000)
-                record_audit(db, user_role, client_ip, sanitized_query, True, "IDOR_BLOCKED", idor_msg, duration)
-                yield f"data: {json.dumps({'done': True, 'intent': 'IDOR_BLOCKED', 'engine': 'Security Shield (IDOR Guard)', 'latencyMs': duration}, ensure_ascii=False)}\n\n"
-            return StreamingResponse(idor_generator(), media_type="text/event-stream")
-
-    clean_history, _ = sanitize_and_validate_history(req.history)
-    effective_query, ctx_meta = resolve_contextual_query(sanitized_query, clean_history, role=user_role)
-    if ctx_meta.get("is_rewritten") and user_role in ["student", "parent"]:
-        idor_after = detect_other_student_idor(
-            effective_query,
-            allowed_mssv=target_mssv,
-            allowed_name=live_student_data["name"] if live_student_data else getattr(student_ctx, "name", None)
-        )
-        if idor_after:
-            async def idor_after_gen():
-                yield f"data: {json.dumps({'chunk': idor_after, 'done': False}, ensure_ascii=False)}\n\n"
-                yield f"data: {json.dumps({'done': True, 'intent': 'IDOR_BLOCKED', 'engine': 'Security Shield (IDOR Guard)'}, ensure_ascii=False)}\n\n"
-            return StreamingResponse(idor_after_gen(), media_type="text/event-stream")
-
-    intent, conf = classify_intent(effective_query)
-    is_personal_data_query = (user_role in ["student", "parent"]) and (live_student_data is not None) and is_personal_student_query(effective_query, intent, clean_history)
-
-    # 3. Kiểm tra bộ tri thức định hướng nghiệp vụ chính xác (Curated Knowledge Engine TC01 - TC21)
-    curated_ans = find_curated_answer(effective_query, live_student_data)
-    if curated_ans:
-        async def curated_generator():
-            words = curated_ans["reply"].split(" ")
-            for i, w in enumerate(words):
-                chunk = w + (" " if i < len(words) - 1 else "")
-                yield f"data: {json.dumps({'chunk': chunk, 'done': False}, ensure_ascii=False)}\n\n"
-                await asyncio.sleep(0.008)
-            duration = int((time.time() - start) * 1000)
-            record_audit(db, user_role, client_ip, sanitized_query, False, curated_ans["intent"], curated_ans["reply"], duration)
-            meta = {
-                'done': True,
-                'intent': curated_ans['intent'],
-                'engine': 'UTH Curated Engine (TC Verified)',
-                'latencyMs': duration
-            }
-            if curated_ans.get("action"):
-                meta['action'] = curated_ans["action"]
-            yield f"data: {json.dumps(meta, ensure_ascii=False)}\n\n"
-        return StreamingResponse(curated_generator(), media_type="text/event-stream")
-
-    # 4. Fast In-Memory Cache (CHỈ chạy cho câu hỏi FAQ chung, tuyệt đối không cướp câu hỏi cá nhân)
-    if not is_personal_data_query and bot_config.get("enableFastCache", True):
-        fast_ans = find_fast_instant_answer(
-            effective_query,
-            current_kb,
-            is_personal_context=(user_role in ["student", "parent"]),
-            history=clean_history
-        )
-        if fast_ans:
-            async def fast_cache_generator():
-                words = fast_ans["reply"].split(" ")
-                for i, w in enumerate(words):
-                    chunk = w + (" " if i < len(words) - 1 else "")
-                    yield f"data: {json.dumps({'chunk': chunk, 'done': False}, ensure_ascii=False)}\n\n"
-                    await asyncio.sleep(0.01)
-                duration = int((time.time() - start) * 1000)
-                record_audit(db, user_role, client_ip, sanitized_query, False, fast_ans["intent"], fast_ans["reply"], duration)
-                fast_action = resolve_response_action(effective_query, fast_ans["reply"]) if user_role == "student" else None
-                end_fast = {'done': True, 'intent': fast_ans['intent'], 'engine': fast_ans['engine'], 'latencyMs': duration}
-                if fast_action:
-                    end_fast['action'] = fast_action
-                yield f"data: {json.dumps(end_fast, ensure_ascii=False)}\n\n"
-            return StreamingResponse(fast_cache_generator(), media_type="text/event-stream")
-
-    # 5. Xây dựng System Instruction cá nhân hóa kết hợp RAG UTH
-    matched_for_prompt = match_knowledge_items(effective_query, current_kb)
-    query_scope_str = "PERSONAL" if is_personal_data_query else "GENERAL"
-    stream_cache_scope = (
-        f"{user_role}:{target_mssv}"
-        if (is_personal_data_query and target_mssv and user_role in ["student", "parent"])
-        else "general"
-    )
-    system_prompt = build_personalized_system_prompt(
-        role=user_role,
-        query=effective_query,
-        student_ctx=student_ctx,
-        live_student_data=live_student_data,
-        matched_kb=matched_for_prompt,
-        query_scope=query_scope_str
-    )
-
-    domain_gate = (
-        _check_out_of_scope_general_gate(effective_query, intent, matched_for_prompt, ctx_meta)
-        if not is_personal_data_query else None
-    )
-    if domain_gate:
-        gate_intent, gate_reply, gate_engine = domain_gate
-        async def gate_generator():
-            words = gate_reply.split(" ")
-            for i, w in enumerate(words):
-                chunk = w + (" " if i < len(words) - 1 else "")
-                yield f"data: {json.dumps({'chunk': chunk, 'done': False}, ensure_ascii=False)}\n\n"
-                await asyncio.sleep(0.01)
-            duration = int((time.time() - start) * 1000)
-            record_audit(db, user_role, client_ip, sanitized_query, False, gate_intent, gate_reply, duration)
-            yield f"data: {json.dumps({'done': True, 'intent': gate_intent, 'engine': gate_engine, 'latencyMs': duration}, ensure_ascii=False)}\n\n"
-        return StreamingResponse(gate_generator(), media_type="text/event-stream")
-
-    async def sse_event_stream():
-        full_accumulated = []
-        used_gemini = False
-
-        # THUẬT TOÁN ĐỊNH TUYẾN SIÊU TỐC: Nếu là tra cứu dữ liệu cá nhân sinh viên/phụ huynh -> Stream tức thì (< 20ms)
-        if is_personal_data_query:
-            matched = matched_for_prompt
-            if user_role == "student":
-                student_name = student_ctx.name if student_ctx else "Nguyễn Văn A"
-                fast_reply = get_student_fallback_answer(
-                    effective_query, student_name, matched, live_student_data,
-                    history=clean_history, classified_intent=intent, is_personal_override=True
-                )
-            else:
-                student_name = student_ctx.name if student_ctx else "con em"
-                fast_reply = get_parent_fallback_answer(
-                    effective_query, student_name, matched, live_student_data, is_personal_override=True, history=clean_history
-                )
-
-            fast_reply, _ = sanitize_ai_output(fast_reply, role=user_role, allowed_mssv=target_mssv)
-            words = fast_reply.split(" ")
-            for i, word in enumerate(words):
-                chunk = word + (" " if i < len(words) - 1 else "")
-                full_accumulated.append(chunk)
-                payload = {"chunk": chunk, "done": False}
-                yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
-                await asyncio.sleep(0.008) # Stream mượt mà 8ms/từ
-        else:
-            # Với các câu hỏi mở/tổng quát: Thử Gemini API với Timeout Circuit Breaker 3.0s
-            llm_history = _filter_general_history(
-                clean_history,
-                student_name=live_student_data["name"] if live_student_data else (student_ctx.name if student_ctx else ""),
-                mssv=target_mssv or ""
-            )
-            if is_gemini_available():
-                try:
-                    async for chunk in generate_stream_response(
-                        prompt=effective_query,
-                        system_instruction=system_prompt,
-                        history=llm_history,
-                        temperature=bot_config.get("temperature", 0.3),
-                        max_tokens=bot_config.get("maxTokens", 220),
-                        role=user_role,
-                        cache_scope=stream_cache_scope,
-                        use_cache=not ctx_meta.get("is_rewritten")
-                    ):
-                        full_accumulated.append(chunk)
-                        used_gemini = True
-                        payload = {"chunk": chunk, "done": False}
-                        yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
-                except Exception as e:
-                    logger.warning(f"Lỗi khi stream từ Gemini AI: {e}")
-
-            # Fallback sang tri thức Python NLP nếu Gemini không khả dụng hoặc timeout
-            if not used_gemini or not full_accumulated:
-                matched = matched_for_prompt
-                if user_role == "student":
-                    student_name = student_ctx.name if student_ctx else "Nguyễn Văn A"
-                    fallback_reply = get_student_fallback_answer(
-                        effective_query, student_name, matched, live_student_data,
-                        history=clean_history, classified_intent=intent, is_personal_override=False
-                    )
-                elif user_role == "parent":
-                    student_name = student_ctx.name if student_ctx else "con em"
-                    fallback_reply = get_parent_fallback_answer(
-                        effective_query, student_name, matched, live_student_data, is_personal_override=False, history=clean_history
-                    )
-                else:
-                    fallback_reply = get_guest_fallback_answer(effective_query, matched, history=clean_history)
-
-                fallback_reply, _ = sanitize_ai_output(fallback_reply, role=user_role, allowed_mssv=target_mssv)
-                words = fallback_reply.split(" ")
-                for i, word in enumerate(words):
-                    chunk = word + (" " if i < len(words) - 1 else "")
-                    full_accumulated.append(chunk)
-                    payload = {"chunk": chunk, "done": False}
-                    yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
-                    await asyncio.sleep(0.01)
-
-        full_reply_text, was_sanitized = sanitize_ai_output("".join(full_accumulated), role=user_role, allowed_mssv=target_mssv)
-        duration = int((time.time() - start) * 1000)
-        record_audit(db, user_role, client_ip, sanitized_query, was_sanitized, intent, full_reply_text, duration)
-
-        action_payload = resolve_response_action(effective_query, full_reply_text) if user_role == "student" else None
-        end_payload = {
-            "done": True,
-            "intent": intent,
-            "confidence": conf,
-            "mode": user_role,
-            "engine": "Google Gemini 3.5 + Python NLP RAG" if used_gemini else "Python NLP Fallback",
-            "latencyMs": duration,
-            "action": action_payload
-        }
-        yield f"data: {json.dumps(end_payload, ensure_ascii=False)}\n\n"
-
-    return StreamingResponse(
-        sse_event_stream(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no"
-        }
-    )
 
 # ----------------- 5. LEGACY FALLBACK ROUTER -----------------
 @router.post("/chat")

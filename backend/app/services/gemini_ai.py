@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 UTH AI Multi-Provider Gateway & Token Optimization Engine
-Tích hợp: OpenAI (GPT-4o-mini), Google Gemini (3.8-flash, 3.5-flash), Groq và Python NLP Fallback.
+Tích hợp: OpenAI (GPT-4o-mini), Google Gemini và Python NLP Fallback.
 Cơ chế bảo vệ:
 1. Token Optimization Engine (Cắt ngắn context, giới hạn max_tokens, nén prompt).
 2. Circuit Breaker (Ngắt mạch tự động khi lỗi/429 Quota Exceeded, chống spam token hàng loạt).
@@ -28,9 +28,8 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
 
 CANDIDATE_GEMINI_MODELS = [
-    'gemini-3.8-flash',
+    os.getenv('GEMINI_MODEL', '').strip() or 'gemini-3.5-flash-lite',
     'gemini-3.5-flash',
-    'gemini-3.5-flash-lite',
     'gemini-flash-latest'
 ]
 # Alias tương thích ngược cho admin.py và các module khác
@@ -164,7 +163,8 @@ def _build_openai_payload(
     system_instruction: str = "",
     history: Optional[List[Dict[str, str]]] = None,
     stream: bool = False,
-    max_tokens: int = 220
+    max_tokens: int = 220,
+    temperature: float = 0.3
 ) -> dict:
     """Tạo payload OpenAI chuẩn hóa, súc tích và tiết kiệm token tối đa."""
     messages = []
@@ -181,7 +181,7 @@ def _build_openai_payload(
     return {
         "model": OPENAI_MODEL,
         "messages": messages,
-        "temperature": 0.3,
+        "temperature": temperature,
         "max_tokens": max_tokens,  # Khống chế chặt chẽ số token sinh ra
         "stream": stream
     }
@@ -219,7 +219,7 @@ async def generate_response(
     # 2. Ưu tiên 1: OpenAI GPT-4o-mini
     if OPENAI_API_KEY and openai_circuit_breaker.can_execute():
         try:
-            payload = _build_openai_payload(prompt, system_instruction, history, stream=False, max_tokens=max_tokens)
+            payload = _build_openai_payload(prompt, system_instruction, history, stream=False, max_tokens=max_tokens, temperature=temperature)
             headers = {
                 "Authorization": f"Bearer {OPENAI_API_KEY}",
                 "Content-Type": "application/json"
@@ -315,7 +315,7 @@ async def generate_stream_response(
     # 2. Stream từ OpenAI GPT-4o-mini
     if OPENAI_API_KEY and openai_circuit_breaker.can_execute():
         try:
-            payload = _build_openai_payload(prompt, system_instruction, history, stream=True, max_tokens=max_tokens)
+            payload = _build_openai_payload(prompt, system_instruction, history, stream=True, max_tokens=max_tokens, temperature=temperature)
             headers = {
                 "Authorization": f"Bearer {OPENAI_API_KEY}",
                 "Content-Type": "application/json"

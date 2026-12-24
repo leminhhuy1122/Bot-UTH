@@ -51,9 +51,9 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
 
   // Demo auto-fill samples
   const sampleStudents = [
-    { mssv: '056205001234', birth: '15/08/2005', name: 'Nguyễn Văn An', major: 'Công nghệ thông tin' },
-    { mssv: '056205008345', birth: '20/11/2005', name: 'Trần Thị Mai', major: 'Kinh tế vận tải & Logistics' },
-    { mssv: '056205008347', birth: '18/09/2004', name: 'Phạm Hoàng Long', major: 'Khoa học hàng hải' },
+    { mssv: '056205001234', birth: '15/08/2005', name: 'Nguyễn Văn A', major: 'Công nghệ thông tin' },
+    { mssv: '056205008345', birth: '22/11/2005', name: 'Trần Thị Bích Ngọc', major: 'Kỹ thuật phần mềm' },
+    { mssv: '056204001234', birth: '04/03/2004', name: 'Lê Hoàng Minh', major: 'Logistics và Quản lý chuỗi cung ứng' },
   ];
 
   const handleFillSample = (mssv: string, birth: string) => {

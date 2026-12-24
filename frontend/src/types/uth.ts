@@ -101,7 +101,7 @@ export interface ServiceItem {
 }
 
 export interface ChatAction {
-  type: 'OPEN_MODAL' | 'OPEN_VIEW' | 'NAVIGATE';
+  type: 'OPEN_MODAL' | 'OPEN_VIEW' | 'NAVIGATE' | 'OPEN_LINK';
   target: 'schedule' | 'full-schedule' | 'elearning' | 'payment' | 'debt' | 'card' | 'service';
   label: string;
   icon?: string;
@@ -119,6 +119,7 @@ export interface ChatMessage {
     engine?: string;
     latencyMs?: number;
     action?: ChatAction;
+    citations?: { title: string; question: string }[];
     isError?: boolean;
   };
 }

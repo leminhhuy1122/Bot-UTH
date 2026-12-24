@@ -75,7 +75,8 @@ ALLOW_CASES = [
 def main():
     s1, s2, _ = load_real_students_and_kb()
     students = {"s1": s1, "s2": s2}
-    client = TestClient(app)
+    from tests.chat_sessions import authenticated_client
+    client = authenticated_client(app)
 
     passed = 0
     total = len(BLOCK_CASES) + len(ALLOW_CASES) + 2  # +2 SSE stream checks

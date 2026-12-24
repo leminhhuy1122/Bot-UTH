@@ -47,7 +47,8 @@ def run_chat(client: TestClient, student: dict | None, message: str, history: li
 
 def main():
     s1, s2, _ = load_real_students_and_kb()
-    client = TestClient(app)
+    from tests.chat_sessions import authenticated_client
+    client = authenticated_client(app)
 
     cases = [
         # --- 6 ảnh chụp thực tế của người dùng ---

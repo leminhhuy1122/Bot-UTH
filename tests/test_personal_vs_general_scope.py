@@ -275,7 +275,8 @@ def run_all_tests():
 
     # 9. Smoke test FastAPI Endpoints (/chat/guest, /chat/student, /chat/parent, /chat/stream)
     security_shield.reset()
-    client = TestClient(app)
+    from tests.chat_sessions import authenticated_client
+    client = authenticated_client(app)
 
     r_guest = client.post("/api/v1/chat/guest", json={"message": "Học phí của trường là bao nhiêu?"})
     check(

@@ -541,6 +541,8 @@ def get_training_context_for_query(query: str, max_items: int = 3) -> str:
     Đã được tối ưu hóa với Pre-indexed Inverted Index (tốc độ < 1ms).
     """
     q_clean = _normalize_text(query)
+    if not q_clean.strip() or max_items < 1:
+        return ""
     q_words = set(q_clean.split())
 
     scored = []
@@ -548,26 +550,24 @@ def get_training_context_for_query(query: str, max_items: int = 3) -> str:
         score = 0.0
         # Title match (precomputed)
         title_clean = item.get('_norm_title', '')
-        if q_clean in title_clean or title_clean in q_clean:
+        if title_clean and (title_clean in q_clean or (len(q_words) >= 2 and q_clean in title_clean)):
             score += 6.0
         
         # Keyword match (precomputed)
         for kw_clean in item.get('_norm_keywords', []):
-            if kw_clean in q_clean:
+            if kw_clean and f" {kw_clean} " in f" {q_clean} ":
                 score += 3.5
 
         # Content word overlap (precomputed word set)
         overlap = len(q_words.intersection(item.get('_norm_content_words', set())))
         score += overlap * 0.4
 
-        if score > 0:
+        if score >= 3.5:
             scored.append((score, item))
 
     scored.sort(key=lambda x: x[0], reverse=True)
     top_items = [x[1] for x in scored[:max_items]]
 
-    if not top_items:
-        top_items = UTH_TRAINING_CORPUS[:2]
 
     context_parts = []
     for idx, item in enumerate(top_items, 1):
