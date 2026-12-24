@@ -280,16 +280,9 @@ export const BackupRecoveryCenter: React.FC = () => {
               <Database className="w-6 h-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg sm:text-xl font-bold text-slate-900">
-                  Trung tâm Sao lưu & Khôi phục Dữ liệu
-                </h2>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 border border-teal-200">
-                  Admin Backup & Recovery Center
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Quản lý sao lưu nén (.uthbak.gz), kiểm tra mã băm SHA-256 toàn vẹn và khôi phục an toàn với cơ chế Pre-Restore Snapshot.
+              <h2 className="text-lg font-bold text-slate-900">Bản sao lưu dữ liệu</h2>
+              <p className="text-[13px] text-slate-500 mt-1">
+                Kiểm tra tính toàn vẹn của tệp .uthbak.gz bằng SHA-256 và tạo bản sao an toàn trước khi khôi phục.
               </p>
             </div>
           </div>

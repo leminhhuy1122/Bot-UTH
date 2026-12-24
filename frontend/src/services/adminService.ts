@@ -1,3 +1,4 @@
+import { initialKnowledgeBase } from '../data/mockData';
 import { apiUrl } from '../config/apiConfig';
 
 const API_BASE = apiUrl('/api/admin');
@@ -142,6 +143,8 @@ export interface AdminStats {
   averageTrainingPoint: number;
   knowledgeBaseCount: number;
   facultiesList: string[];
+  facultyCounts?: Record<string, number>;
+  isDemo?: boolean;
 }
 
 export interface FetchStudentsResult {
@@ -354,9 +357,11 @@ export async function fetchAdminStats(): Promise<AdminStats> {
       debtStudentsCount: debtStudents.length,
       completedTuitionCount: students.length - debtStudents.length,
       totalDebtAmount: debtStudents.reduce((acc, s) => acc + s.debtAmount, 0),
-      averageGpa4: Number((students.reduce((acc, s) => acc + s.gpa4, 0) / students.length).toFixed(2)),
-      averageTrainingPoint: Number((students.reduce((acc, s) => acc + s.trainingPoint, 0) / students.length).toFixed(1)),
-      knowledgeBaseCount: 6,
+      averageGpa4: students.length ? Number((students.reduce((acc, s) => acc + s.gpa4, 0) / students.length).toFixed(2)) : 0,
+      averageTrainingPoint: students.length ? Number((students.reduce((acc, s) => acc + s.trainingPoint, 0) / students.length).toFixed(1)) : 0,
+      knowledgeBaseCount: initialKnowledgeBase.length,
+      isDemo: true,
+      facultyCounts: Object.fromEntries(faculties.map(f => [f, students.filter(s => s.faculty === f).length])),
       facultiesList: faculties,
     };
   }

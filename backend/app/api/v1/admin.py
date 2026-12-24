@@ -974,8 +974,15 @@ async def get_dashboard_stats(
     avg_gpa4 = round(float(agg_row[3] or 0.0), 2)
     avg_tp = round(float(agg_row[4] or 0.0), 1)
 
-    faculties_query = db.query(StudentProfile.faculty).distinct().filter(StudentProfile.faculty.isnot(None)).all()
-    faculties = [f[0] for f in faculties_query if f[0]]
+    # Count across the whole school, independent of the current student page.
+    faculty_rows = (
+        db.query(StudentProfile.faculty, func.count(StudentProfile.id))
+        .filter(StudentProfile.faculty.isnot(None), StudentProfile.faculty != "")
+        .group_by(StudentProfile.faculty)
+        .order_by(func.count(StudentProfile.id).desc(), StudentProfile.faculty)
+        .all()
+    )
+    faculties = [name for name, _ in faculty_rows]
 
     kb_count = db.query(KnowledgeDocument).count()
 
@@ -990,7 +997,8 @@ async def get_dashboard_stats(
             "averageGpa4": avg_gpa4,
             "averageTrainingPoint": avg_tp,
             "knowledgeBaseCount": kb_count,
-            "facultiesList": faculties
+            "facultiesList": faculties,
+            "facultyCounts": dict(faculty_rows),
         }
     }
     _stats_cache["data"] = payload

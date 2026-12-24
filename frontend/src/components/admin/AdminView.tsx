@@ -4,11 +4,9 @@ import {
   BookOpen, 
   Sliders, 
   Play, 
-  BarChart3, 
   Search, 
   Filter, 
   Eye, 
-  LogOut, 
   CheckCircle2, 
   AlertCircle, 
   AlertTriangle, 
@@ -48,7 +46,6 @@ import {
   ChevronsLeft,
   ChevronsRight,
   RotateCcw,
-  ArrowUpDown,
   SlidersHorizontal,
   Server,
   HardDrive,
@@ -98,13 +95,21 @@ import { BackupRecoveryCenter } from './BackupRecoveryCenter';
 import { KnowledgeBatchModal } from './KnowledgeBatchModal';
 import { KnowledgeDuplicateCenter } from './KnowledgeDuplicateCenter';
 
+import { AdminShell, type AdminTab } from './AdminShell';
+import { AdminOverview } from './AdminOverview';
+
+const normalizeSearch = (value: string) =>
+  value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').trim();
+
 interface AdminViewProps {
   onBackToPortal: () => void;
 }
 
 export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
   const { showToast, showConfirm } = useToast();
-  const [activeTab, setActiveTab] = useState<'overview' | 'students' | 'knowledge' | 'bot_config' | 'audit_logs' | 'backup_recovery'>('students');
+  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const studentRequest = useRef(0);
   const [isLoadingData, setIsLoadingData] = useState(true);
 
   // Audit logs state
@@ -174,16 +179,6 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
     return Array.from(new Set([...defaultFacs, ...fromStats])).filter(Boolean).sort();
   }, [stats?.facultiesList]);
 
-  // Kiểm tra trạng thái bộ lọc đang được áp dụng
-  const hasActiveFilters = Boolean(
-    searchTerm.trim() ||
-    facultyFilter !== 'Tất cả' ||
-    tuitionFilter !== 'Tất cả' ||
-    cohortFilter !== 'Tất cả' ||
-    rankingFilter !== 'Tất cả' ||
-    sortBy !== 'default'
-  );
-
   const activeFilterCount = [
     Boolean(searchTerm.trim()),
     facultyFilter !== 'Tất cả',
@@ -192,6 +187,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
     rankingFilter !== 'Tất cả',
     sortBy !== 'default'
   ].filter(Boolean).length;
+
+  const hasActiveFilters = activeFilterCount > 0;
 
   const handleResetFilters = () => {
     setSearchTerm('');
@@ -302,7 +299,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
     try {
       const detail = await fetchStudentDetail(st.mssv);
       if (detail) {
-        setSelectedStudent(detail);
+        setSelectedStudent(current => current?.mssv === detail.mssv ? detail : current);
       }
     } catch (err) {
       console.warn('Lỗi khi tải chi tiết sinh viên:', err);
@@ -316,7 +313,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
     try {
       const detail = await fetchStudentDetail(mssv);
       if (detail) {
-        setSelectedStudent(detail);
+        setSelectedStudent(current => current?.mssv === detail.mssv ? detail : current);
         showToast('Đã đồng bộ và cập nhật bảng điểm chi tiết thành công!', 'success');
       }
     } catch {
@@ -338,6 +335,14 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
   const [knowledgeBase, setKnowledgeBase] = useState<BotKnowledgeItem[]>(initialKnowledgeBase);
   const [kbSearchTerm, setKbSearchTerm] = useState('');
   const [kbCategoryFilter, setKbCategoryFilter] = useState('Tất cả');
+  const categories = useMemo(() => Array.from(new Set(knowledgeBase.map(k => k.category))).sort((a, b) => a.localeCompare(b, 'vi')), [knowledgeBase]);
+  const visibleKnowledge = useMemo(() => {
+    const query = normalizeSearch(kbSearchTerm);
+    return knowledgeBase.filter(k =>
+      (kbCategoryFilter === 'Tất cả' || k.category === kbCategoryFilter) &&
+      (!query || [k.question, k.answer, ...k.keywords].some(value => normalizeSearch(value).includes(query)))
+    );
+  }, [knowledgeBase, kbSearchTerm, kbCategoryFilter]);
   const [isGuideModalOpen, setIsGuideModalOpen] = useState(false);
   const [guideModalTab, setGuideModalTab] = useState<'rag_architecture' | 'file_import_guide'>('rag_architecture');
   const [isBatchKbOpen, setIsBatchKbOpen] = useState(false);
@@ -362,7 +367,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
   const [config, setConfig] = useState<BotConfig>(initialBotConfig);
   const [testQuery, setTestQuery] = useState('');
   const [testRole, setTestRole] = useState<'guest' | 'student' | 'parent'>('student');
-  const [testMssv, setTestMssv] = useState('056205001234');
+  const [chosenMssv, setTestMssv] = useState('');
+  const testMssv = students.find(st => st.mssv === chosenMssv)?.mssv ?? students[0]?.mssv ?? '';
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<AdminTestQueryResponse | null>(null);
 
@@ -376,9 +382,11 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
     ranking: string = rankingFilter,
     sort: string = sortBy
   ) => {
+    const request = ++studentRequest.current;
     setIsLoadingStudents(true);
     try {
       const res = await fetchAdminStudents(search, faculty, tuition, page, size, cohort, ranking, undefined, sort);
+      if (request !== studentRequest.current) return;
       setStudents(res.data);
       setTotalStudentsCount(res.total);
       setTotalPages(res.totalPages);
@@ -386,27 +394,21 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
     } catch {
       showToast('Không thể tải danh sách sinh viên từ Neon.tech.', 'error');
     } finally {
-      setIsLoadingStudents(false);
+      if (request === studentRequest.current) setIsLoadingStudents(false);
     }
   };
 
   const loadData = async () => {
     setIsLoadingData(true);
     try {
-      const [statsRes, studentsRes, kbRes, configRes] = await Promise.all([
+      const [statsRes, kbRes, configRes] = await Promise.all([
         fetchAdminStats(),
-        fetchAdminStudents(searchTerm, facultyFilter, tuitionFilter, currentPage, pageSize, cohortFilter, rankingFilter, undefined, sortBy),
         fetchAdminKnowledge(),
         fetchAdminBotConfig(),
+        loadStudents(),
       ]);
       setStats(statsRes);
-      setStudents(studentsRes.data);
-      setTotalStudentsCount(studentsRes.total);
-      setTotalPages(studentsRes.totalPages);
-      setCurrentPage(studentsRes.page);
-      if (kbRes && kbRes.length > 0) {
-        setKnowledgeBase(kbRes);
-      }
+      if (kbRes) setKnowledgeBase(kbRes);
       if (configRes) {
         setConfig((prev) => ({ ...prev, ...configRes }));
       }
@@ -738,6 +740,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
 
     const activeRole = overrideRole || testRole;
     if (overrideRole) setTestRole(overrideRole);
+    if (activeRole !== 'guest' && !testMssv) {
+      showToast('Danh sách đang trống. Hãy đặt lại bộ lọc sinh viên trước khi thử.', 'warning');
+      return;
+    }
 
     setIsTesting(true);
     try {
@@ -818,316 +824,109 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
     return rangeWithDots;
   };
 
+  const openList = (filters?: {faculty?: string; tuition?: string}) => {
+    if (filters) {
+      handleResetFilters();
+      setFacultyFilter(filters.faculty ?? 'Tất cả');
+      setTuitionFilter(filters.tuition ?? 'Tất cả');
+      if (currentPage !== 1 && !hasActiveFilters && !filters.faculty && !filters.tuition) handlePageChange(1);
+    }
+    setActiveTab('students');
+    window.scrollTo(0, 0);
+  };
+
+  const refreshOverview = async () => {
+    setIsLoadingData(true);
+    try {
+      const [data] = await Promise.all([fetchAdminStats(), loadStudents()]);
+      setStats(data);
+    } finally {
+      setIsLoadingData(false);
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col font-sans select-none">
-      {/* Top Header UTH Admin */}
-      <header className="sticky top-0 z-40 bg-slate-900 border-b border-slate-800 text-white shadow-md">
-        <div className="h-1 w-full bg-[#008272]" />
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3 sm:gap-4">
-            <img src="/uth_logo.png" alt="UTH" className="h-9 object-contain bg-white px-2 py-1 rounded" />
-            <div>
-              <h1 className="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
-                <span>UTH ADMIN STUDIO</span>
-                <span className="text-[11px] bg-teal-500/20 text-teal-300 border border-teal-500/30 px-2 py-0.5 rounded-full font-normal hidden sm:inline">
-                  Quản Trị Đào Tạo & Bot AI
-                </span>
-              </h1>
-              <p className="text-xs text-slate-400 hidden sm:block">
-                Trường Đại học Giao thông Vận tải TP.HCM · Phiên bản 2.0 (2026)
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className="hidden md:flex items-center gap-2 bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700 text-xs">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span className="text-slate-300">Quản trị viên:</span>
-              <strong className="text-white">Admin Hệ Thống</strong>
-            </div>
-
-            <button
-              onClick={onBackToPortal}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600/90 hover:bg-rose-600 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors cursor-pointer"
-              title="Đăng xuất khỏi phiên quản trị"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>Đăng xuất</span>
+    <div>
+      <AdminShell active={activeTab} onSelect={setActiveTab} onLogout={onBackToPortal}
+        counts={{ students: stats?.totalStudents, knowledge: stats ? knowledgeBase.length : undefined }}
+        actions={(activeTab === 'overview' || activeTab === 'students') && <>
+          {activeTab === 'overview' ? (
+            <button onClick={refreshOverview} disabled={isLoadingData} className="adm-btn">
+              <RefreshCw size={16} className={isLoadingData ? 'animate-spin' : ''}/>Làm mới
             </button>
-          </div>
-        </div>
-
-        {/* Tab Navigation */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex overflow-x-auto space-x-1 border-t border-slate-800/80">
-          <button
-            onClick={() => setActiveTab('students')}
-            className={`flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-              activeTab === 'students'
-                ? 'border-teal-400 text-teal-300 bg-slate-800/50'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span>Quản lý Sinh viên ({totalStudentsCount || (stats?.totalStudents ?? 0)})</span>
+          ) : (
+            <button className="adm-btn" onClick={() => setIsBatchStudentOpen(true)}>
+              <FileSpreadsheet size={17}/>Nhập hàng loạt
+            </button>
+          )}
+          <button className="adm-btn adm-primary" onClick={() => setIsAddStudentOpen(true)}>
+            <UserPlus size={17}/>Thêm sinh viên
           </button>
-
-          <button
-            onClick={() => setActiveTab('overview')}
-            className={`flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-              activeTab === 'overview'
-                ? 'border-teal-400 text-teal-300 bg-slate-800/50'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <BarChart3 className="w-4 h-4" />
-            <span>Thống kê Tổng quan</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('knowledge')}
-            className={`flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-              activeTab === 'knowledge'
-                ? 'border-teal-400 text-teal-300 bg-slate-800/50'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <BookOpen className="w-4 h-4" />
-            <span>Cơ sở Tri thức AI ({knowledgeBase.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('bot_config')}
-            className={`flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-              activeTab === 'bot_config'
-                ? 'border-teal-400 text-teal-300 bg-slate-800/50'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Sliders className="w-4 h-4" />
-            <span>Cấu hình & Thử nghiệm Bot</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('audit_logs')}
-            className={`flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-              activeTab === 'audit_logs'
-                ? 'border-teal-400 text-teal-300 bg-slate-800/50'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <ShieldAlert className="w-4 h-4" />
-            <span>Nhật ký & Giám sát An ninh ({auditLogs.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('backup_recovery')}
-            className={`flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-              activeTab === 'backup_recovery'
-                ? 'border-teal-400 text-teal-300 bg-slate-800/50'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <RotateCcw className="w-4 h-4" />
-            <span>Sao lưu & Khôi phục</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Main Body */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        </>}>
         {/* ===================== TAB 1: QUẢN LÝ SINH VIÊN ===================== */}
 
         {activeTab === 'students' && (
           <div className="space-y-5 animate-in fade-in duration-200">
-            {/* Header controls & Filters */}
-            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-              {/* Row 1: Search input + Primary Actions */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                <div className="flex-1 relative">
-                  <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder="Tìm kiếm theo MSSV, Họ và tên, Lớp, Ngành, Email, SĐT..."
-                    className="w-full pl-10 pr-9 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-[#008272] focus:ring-2 focus:ring-[#008272]/20 transition-all"
-                  />
-                  {searchTerm && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchTerm('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded-full hover:bg-slate-200 transition-colors cursor-pointer"
-                      title="Xóa từ khóa tìm kiếm"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setIsAddStudentOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-[#008272] hover:bg-[#006e60] text-white rounded-xl text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-                  >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    <span>+ Thêm sinh viên</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsBatchStudentOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-800 hover:bg-slate-900 text-teal-300 border border-slate-700 rounded-xl text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-teal-400" />
-                    <span>Nhập hàng loạt</span>
-                  </button>
-                </div>
+            <div className="adm-card adm-filters">
+              <div className="adm-search">
+                <label>
+                  <Search size={18}/>
+                  <input type="search" aria-label="Tìm sinh viên" placeholder="Tìm theo tên, MSSV, lớp, ngành, email, SĐT…"
+                    value={searchTerm} onChange={e => setSearchTerm(e.target.value)}/>
+                </label>
+                <button className="adm-btn" aria-expanded={filtersOpen} aria-controls="adm-selects"
+                  onClick={() => setFiltersOpen(!filtersOpen)}>
+                  <SlidersHorizontal size={16}/>Bộ lọc{hasActiveFilters && ' (' + activeFilterCount + ')'}
+                </button>
+                <span role="status">{isLoadingStudents || isLoadingData ? 'Đang tải…' : totalStudentsCount.toLocaleString('vi-VN') + ' sinh viên'}</span>
               </div>
-
-              {/* Row 2: Bộ lọc chuyên sâu & Sắp xếp */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-1 text-xs font-medium text-slate-500 mr-0.5">
-                    <Filter className="w-3.5 h-3.5 text-teal-700" />
-                    <span>Bộ lọc:</span>
-                  </div>
-
-                  {/* Khoa */}
-                  <select
-                    value={facultyFilter}
-                    onChange={(e) => setFacultyFilter(e.target.value)}
-                    className="text-xs bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-[#008272] focus:bg-white transition-colors cursor-pointer"
-                  >
-                    <option value="Tất cả">Tất cả các Khoa</option>
-                    {availableFaculties.map((fac) => (
-                      <option key={fac} value={fac}>{fac}</option>
-                    ))}
+              <div id="adm-selects" hidden={!filtersOpen}>
+                <label>Khoa
+                  <select value={facultyFilter} onChange={e => setFacultyFilter(e.target.value)}>
+                    <option>Tất cả</option>
+                    {availableFaculties.map(fac => <option key={fac}>{fac}</option>)}
                   </select>
-
-                  {/* Tình trạng học phí */}
-                  <select
-                    value={tuitionFilter}
-                    onChange={(e) => setTuitionFilter(e.target.value)}
-                    className="text-xs bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-[#008272] focus:bg-white transition-colors cursor-pointer"
-                  >
-                    <option value="Tất cả">Tất cả tình trạng học phí</option>
-                    <option value="Đã hoàn thành">Đã đóng đủ</option>
-                    <option value="Còn nợ">Còn nợ học phí</option>
+                </label>
+                <label>Học phí
+                  <select value={tuitionFilter} onChange={e => setTuitionFilter(e.target.value)}>
+                    <option>Tất cả</option><option value="Đã hoàn thành">Đã đóng đủ</option><option>Còn nợ</option>
                   </select>
-
-                  {/* Khóa học */}
-                  <select
-                    value={cohortFilter}
-                    onChange={(e) => setCohortFilter(e.target.value)}
-                    className="text-xs bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-[#008272] focus:bg-white transition-colors cursor-pointer"
-                  >
-                    <option value="Tất cả">Tất cả các Khóa</option>
-                    <option value="2024">Khóa 2024</option>
-                    <option value="2023">Khóa 2023</option>
-                    <option value="2022">Khóa 2022</option>
-                    <option value="2021">Khóa 2021</option>
+                </label>
+                <label>Khóa
+                  <select value={cohortFilter} onChange={e => setCohortFilter(e.target.value)}>
+                    <option>Tất cả</option>
+                    {[2024, 2023, 2022, 2021].map(year => <option key={year}>{year}</option>)}
                   </select>
-
-                  {/* Xếp loại học lực */}
-                  <select
-                    value={rankingFilter}
-                    onChange={(e) => setRankingFilter(e.target.value)}
-                    className="text-xs bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-[#008272] focus:bg-white transition-colors cursor-pointer"
-                  >
-                    <option value="Tất cả">Tất cả xếp loại</option>
-                    <option value="Xuất sắc">Xuất sắc</option>
-                    <option value="Giỏi">Giỏi</option>
-                    <option value="Khá">Khá</option>
-                    <option value="Trung bình">Trung bình</option>
+                </label>
+                <label>Xếp loại
+                  <select value={rankingFilter} onChange={e => setRankingFilter(e.target.value)}>
+                    <option>Tất cả</option><option>Xuất sắc</option><option>Giỏi</option><option>Khá</option><option>Trung bình</option>
                   </select>
-
-                  {/* Sắp xếp */}
-                  <div className="flex items-center gap-1.5 pl-1.5 border-l border-slate-200">
-                    <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
-                    <select
-                      value={sortBy}
-                      onChange={(e) => setSortBy(e.target.value)}
-                      className="text-xs bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-[#008272] focus:bg-white font-medium transition-colors cursor-pointer"
-                    >
-                      <option value="default">Sắp xếp: MSSV tăng dần</option>
-                      <option value="gpa4_desc">GPA: Cao → Thấp</option>
-                      <option value="gpa4_asc">GPA: Thấp → Cao</option>
-                      <option value="training_point_desc">Điểm rèn luyện: Cao → Thấp</option>
-                      <option value="debt_desc">Nợ học phí: Nhiều nhất</option>
-                      <option value="name_asc">Họ tên: A → Z</option>
-                      <option value="credits_desc">Tín chỉ: Nhiều nhất</option>
-                    </select>
-                  </div>
-
-                  {/* Nút Đặt lại bộ lọc */}
-                  {hasActiveFilters && (
-                    <button
-                      type="button"
-                      onClick={handleResetFilters}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 transition-colors cursor-pointer"
-                      title="Xóa tất cả điều kiện lọc và tìm kiếm"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>Đặt lại ({activeFilterCount})</span>
-                    </button>
-                  )}
-                </div>
-
-                {/* Kết quả thống kê số lượng */}
-                <div className="flex items-center gap-2">
-                  <div className="text-xs text-slate-600 px-2.5 py-1 bg-slate-100 rounded-lg font-medium">
-                    {hasActiveFilters ? (
-                      <span>Tìm thấy <strong className="text-[#008272] font-mono">{totalStudentsCount}</strong> sinh viên</span>
-                    ) : (
-                      <span>Tổng số: <strong className="text-slate-900 font-mono">{totalStudentsCount}</strong> sinh viên</span>
-                    )}
-                  </div>
-                </div>
+                </label>
+                <label>Sắp xếp
+                  <select value={sortBy} onChange={e => setSortBy(e.target.value)}>
+                    <option value="default">MSSV tăng dần</option>
+                    <option value="gpa4_desc">GPA cao nhất</option>
+                    <option value="gpa4_asc">GPA thấp nhất</option>
+                    <option value="training_point_desc">Điểm rèn luyện cao nhất</option>
+                    <option value="debt_desc">Nợ học phí nhiều nhất</option>
+                    <option value="name_asc">Họ tên A → Z</option>
+                    <option value="credits_desc">Tín chỉ nhiều nhất</option>
+                  </select>
+                </label>
               </div>
-
-              {/* Row 3: Active Filter Tags/Pills */}
-              {hasActiveFilters && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 text-[11px]">
-                  <span className="text-slate-400 font-medium mr-1">Đang lọc theo:</span>
-                  {searchTerm.trim() && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
-                      <span>Tìm: "{searchTerm}"</span>
-                      <button onClick={() => setSearchTerm('')} className="hover:text-teal-950 cursor-pointer"><X className="w-2.5 h-2.5" /></button>
-                    </span>
-                  )}
-                  {facultyFilter !== 'Tất cả' && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200">
-                      <span>Khoa: {facultyFilter}</span>
-                      <button onClick={() => setFacultyFilter('Tất cả')} className="hover:text-blue-950 cursor-pointer"><X className="w-2.5 h-2.5" /></button>
-                    </span>
-                  )}
-                  {tuitionFilter !== 'Tất cả' && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-50 text-purple-800 border border-purple-200">
-                      <span>Học phí: {tuitionFilter}</span>
-                      <button onClick={() => setTuitionFilter('Tất cả')} className="hover:text-purple-950 cursor-pointer"><X className="w-2.5 h-2.5" /></button>
-                    </span>
-                  )}
-                  {cohortFilter !== 'Tất cả' && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                      <span>Khóa: {cohortFilter}</span>
-                      <button onClick={() => setCohortFilter('Tất cả')} className="hover:text-amber-950 cursor-pointer"><X className="w-2.5 h-2.5" /></button>
-                    </span>
-                  )}
-                  {rankingFilter !== 'Tất cả' && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                      <span>Xếp loại: {rankingFilter}</span>
-                      <button onClick={() => setRankingFilter('Tất cả')} className="hover:text-emerald-950 cursor-pointer"><X className="w-2.5 h-2.5" /></button>
-                    </span>
-                  )}
-                  {sortBy !== 'default' && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-800 border border-slate-200">
-                      <span>Sắp xếp tùy chỉnh</span>
-                      <button onClick={() => setSortBy('default')} className="hover:text-slate-950 cursor-pointer"><X className="w-2.5 h-2.5" /></button>
-                    </span>
-                  )}
-                </div>
-              )}
+              {hasActiveFilters && <div className="adm-chips">
+                {[
+                  {text: searchTerm.trim(), clear: () => setSearchTerm('')},
+                  {text: facultyFilter, clear: () => setFacultyFilter('Tất cả')},
+                  {text: tuitionFilter, clear: () => setTuitionFilter('Tất cả')},
+                  {text: cohortFilter === 'Tất cả' ? '' : 'Khóa ' + cohortFilter, clear: () => setCohortFilter('Tất cả')},
+                  {text: rankingFilter, clear: () => setRankingFilter('Tất cả')},
+                  {text: sortBy !== 'default' ? 'Sắp xếp tùy chỉnh' : '', clear: () => setSortBy('default')},
+                ].map(({text, clear}, i) => text && text !== 'Tất cả' &&
+                  <button key={i} onClick={clear} aria-label={'Bỏ lọc ' + text}>{text}<X size={14}/></button>)}
+                <button onClick={handleResetFilters}><RotateCcw size={14}/>Đặt lại</button>
+              </div>}
             </div>
 
             {/* Students Table or Skeleton */}
@@ -1136,17 +935,11 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
             ) : (
               <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
+                <table className="adm-records w-full text-left text-xs border-collapse">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold uppercase tracking-wider text-[11px]">
                     <tr>
-                      <th className="py-3 px-4">Sinh viên</th>
-                      <th className="py-3 px-3">Khoa / Chuyên ngành</th>
-                      <th className="py-3 px-3">Khóa & Lớp</th>
-                      <th className="py-3 px-3 text-center">Tín chỉ (Đạt/Yêu cầu)</th>
-                      <th className="py-3 px-3 text-center">GPA (Hệ 10 & 4)</th>
-                      <th className="py-3 px-3 text-center">Điểm Rèn Luyện</th>
-                      <th className="py-3 px-3 text-right">Học phí & Công nợ</th>
-                      <th className="py-3 px-4 text-center">Thao tác</th>
+                      {['Sinh viên', 'Ngành / Khoa', 'Lớp / Khóa', 'Tín chỉ', 'GPA 4 (10)', 'Rèn luyện', 'Học phí', 'Thao tác'].map(label =>
+                        <th scope="col" key={label}>{label}</th>)}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-slate-700">
@@ -1163,7 +956,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                     ) : (
                       students.map((st) => (
                       <tr key={st.mssv} className="hover:bg-teal-50/40 transition-colors">
-                        <td className="py-3 px-4">
+                        <td data-label="Sinh viên" className="py-3 px-4">
                           <div className="flex items-center gap-3">
                             <div className="w-9 h-9 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center shadow-2xs">
                               <img 
@@ -1177,40 +970,40 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                               />
                             </div>
                             <div>
-                              <div 
+                              <button
                                 onClick={() => handleOpenStudentDetail(st)}
-                                className="font-semibold text-slate-900 text-sm hover:text-[#008272] cursor-pointer transition-colors"
+                                className="text-left font-semibold text-slate-900 text-sm hover:text-[#008272] cursor-pointer transition-colors"
                                 title="Nhấp để xem hồ sơ và bảng điểm chi tiết"
                               >
                                 {st.name}
-                              </div>
+                              </button>
                               <div className="text-slate-500 font-mono text-[11px]">{st.mssv}</div>
                             </div>
                           </div>
                         </td>
 
-                        <td className="py-3 px-3">
+                        <td data-label="Ngành / Khoa" className="py-3 px-3">
                           <div className="font-medium text-slate-800">{st.major}</div>
                           <div className="text-[11px] text-slate-500">{st.faculty}</div>
                         </td>
 
-                        <td className="py-3 px-3">
+                        <td data-label="Lớp / Khóa" className="py-3 px-3">
                           <div className="font-semibold text-slate-800">{st.classId}</div>
                           <div className="text-[11px] text-teal-700 font-medium">Khóa {st.cohort} ({st.trainingType})</div>
                         </td>
 
-                        <td className="py-3 px-3 text-center font-mono">
+                        <td data-label="Tín chỉ" className="py-3 px-3 text-center font-mono">
                           <span className="font-bold text-slate-800">{st.accumulatedCredits}</span>
                           <span className="text-slate-400"> / {st.requiredCredits} TC</span>
                           <div className="w-20 mx-auto bg-slate-200 h-1.5 rounded-full mt-1 overflow-hidden">
                             <div 
                               className="bg-[#008272] h-full rounded-full" 
-                              style={{ width: `${Math.min(100, (st.accumulatedCredits / st.requiredCredits) * 100)}%` }} 
+                              style={{ width: `${Math.min(100, (st.accumulatedCredits / (st.requiredCredits || 1)) * 100)}%` }}
                             />
                           </div>
                         </td>
 
-                        <td className="py-3 px-3 text-center">
+                        <td data-label="GPA 4 (10)" className="py-3 px-3 text-center">
                           <div className="font-bold text-slate-900 text-sm">
                             {st.gpa4.toFixed(2)} <span className="text-xs font-normal text-slate-500">({st.gpa10.toFixed(2)})</span>
                           </div>
@@ -1222,14 +1015,14 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                           </span>
                         </td>
 
-                        <td className="py-3 px-3 text-center">
+                        <td data-label="Rèn luyện" className="py-3 px-3 text-center">
                           <span className="inline-flex items-center gap-1 font-bold text-slate-800 bg-slate-100 px-2 py-1 rounded-md">
                             <Award className="w-3.5 h-3.5 text-amber-500" />
                             <span>{st.trainingPoint}</span>
                           </span>
                         </td>
 
-                        <td className="py-3 px-3 text-right">
+                        <td data-label="Học phí" className="py-3 px-3 text-right">
                           {st.debtAmount > 0 ? (
                             <div>
                               <span className="text-rose-600 font-bold text-xs">
@@ -1247,7 +1040,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                           )}
                         </td>
 
-                        <td className="py-3 px-4 text-center">
+                        <td data-label="Thao tác" className="py-3 px-4 text-center">
                           <div className="inline-flex items-center gap-1.5 justify-center">
                             <button
                               type="button"
@@ -1273,7 +1066,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                               type="button"
                               onClick={() => handleDeleteStudent(st)}
                               className="inline-flex items-center gap-1 px-2 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-700 border border-rose-200 font-medium rounded-lg text-xs transition-colors cursor-pointer"
-                              title="Xóa sinh viên khỏi Neon.tech"
+                              aria-label="Xóa sinh viên" title="Xóa sinh viên"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1383,246 +1176,59 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
           isLoadingData || !stats ? (
             <OverviewStatsSkeleton />
           ) : (
-            <div className="space-y-6 animate-in fade-in duration-200">
-            {/* Stat Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-500 uppercase">Tổng số sinh viên</span>
-                  <div className="w-9 h-9 rounded-lg bg-teal-50 text-[#008272] flex items-center justify-center">
-                    <Users className="w-5 h-5" />
-                  </div>
-                </div>
-                <div className="text-2xl font-bold text-slate-900 mt-2">{stats.totalStudents}</div>
-                <p className="text-xs text-slate-500 mt-1">Trải dài trên {stats.totalFaculties} Khoa đào tạo</p>
-              </div>
-
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-500 uppercase">Điểm GPA Trung Bình</span>
-                  <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
-                    <GraduationCap className="w-5 h-5" />
-                  </div>
-                </div>
-                <div className="text-2xl font-bold text-slate-900 mt-2">{stats.averageGpa4} / 4.0</div>
-                <p className="text-xs text-slate-500 mt-1">ĐTB rèn luyện: <strong>{stats.averageTrainingPoint} điểm</strong></p>
-              </div>
-
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-500 uppercase">Tình trạng Học phí</span>
-                  <div className="w-9 h-9 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
-                    <CreditCard className="w-5 h-5" />
-                  </div>
-                </div>
-                <div className="text-2xl font-bold text-rose-600 mt-2">
-                  {stats.debtStudentsCount} <span className="text-xs font-normal text-slate-500">còn nợ</span>
-                </div>
-                <p className="text-xs text-slate-500 mt-1">
-                  Đã hoàn thành: <strong>{stats.completedTuitionCount} SV</strong>
-                </p>
-              </div>
-
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-500 uppercase">Tổng tiền nợ học phí</span>
-                  <div className="w-9 h-9 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
-                    <CreditCard className="w-5 h-5" />
-                  </div>
-                </div>
-                <div className="text-xl sm:text-2xl font-bold text-slate-900 mt-2">
-                  {stats.totalDebtAmount.toLocaleString('vi-VN')} đ
-                </div>
-                <p className="text-xs text-slate-500 mt-1">Học kỳ 1 - 2026-2027</p>
-              </div>
-            </div>
-
-            {/* Faculty Distribution List */}
-            <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
-              <h3 className="font-bold text-slate-900 text-sm mb-4 uppercase tracking-wider">
-                Danh sách Khoa đào tạo tại UTH
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                {stats.facultiesList.map((fac, idx) => (
-                  <div key={idx} className="p-3 bg-slate-50 rounded-lg border border-slate-200/80 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-800">{fac}</span>
-                    <span className="text-[11px] bg-teal-100 text-[#008272] px-2 py-0.5 rounded font-mono font-bold">
-                      UTH
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+            <AdminOverview stats={stats} knowledgeCount={knowledgeBase.length} students={students}
+              filtered={hasActiveFilters} loading={isLoadingStudents} openList={openList}
+              openStudent={handleOpenStudentDetail} openKnowledge={() => setActiveTab('knowledge')}/>
           )
         )}
 
         {/* ===================== TAB 3: CƠ SỞ TRI THỨC BOT AI ===================== */}
         {activeTab === 'knowledge' && (
           <div className="space-y-5 animate-in fade-in duration-200">
-            {/* Header controls & AI Model Status */}
-            <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
-              <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-                <div className="flex-1 relative">
-                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={kbSearchTerm}
-                    onChange={(e) => setKbSearchTerm(e.target.value)}
-                    placeholder="Tìm kiếm câu hỏi hoặc từ khóa tri thức..."
-                    className="w-full pl-9 pr-4 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:border-[#008272]"
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* Icon Hướng dẫn cơ chế hoạt động RAG & Nạp File */}
-                  <button
-                    onClick={() => {
-                      setGuideModalTab('rag_architecture');
-                      setIsGuideModalOpen(true);
-                    }}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold rounded-lg border border-blue-200 transition-colors cursor-pointer shadow-2xs"
-                    title="Xem sơ đồ RAG và cẩm nang hướng dẫn nạp dữ liệu tri thức từ tệp"
-                  >
-                    <HelpCircle className="w-4 h-4 text-blue-600" />
-                    <span>Cơ chế RAG & Hướng dẫn</span>
-                  </button>
-
-                  {/* Nút Xuất Excel (CSV) */}
-                  <button
-                    onClick={handleExportKbCsv}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-medium rounded-lg border border-emerald-200 transition-colors cursor-pointer"
-                    title="Tải về file Excel (CSV UTF-8) toàn bộ câu hỏi tri thức UTH"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Xuất CSV (Excel)</span>
-                  </button>
-
-                  {/* Nút Xuất JSON */}
-                  <button
-                    onClick={handleExportKbJson}
-                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-lg border border-slate-200 transition-colors cursor-pointer"
-                    title="Tải về file sao lưu JSON của toàn bộ tri thức UTH"
-                  >
-                    <Download className="w-3.5 h-3.5 text-slate-600" />
-                    <span>Xuất JSON</span>
-                  </button>
-
-                  {/* Nút Nhập File Tri thức Nổi bật */}
-                  <button
-                    onClick={() => setIsBatchKbOpen(true)}
-                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#008272] hover:bg-[#006e60] text-white text-xs font-bold rounded-lg shadow-xs transition-colors cursor-pointer"
-                    title="Nạp hàng loạt câu hỏi tri thức từ file CSV (Excel), JSON hoặc TXT với bảng Xem trước Preview"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Nhập File (Excel / CSV)</span>
-                  </button>
-
-                  {/* Nút Lọc & Duyệt câu hỏi trùng nhau */}
-                  <button
-                    onClick={() => setIsDuplicateCenterOpen(true)}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-semibold rounded-lg shadow-2xs transition-colors cursor-pointer"
-                    title="Phát hiện và duyệt các câu hỏi trùng nhau hoặc tương đồng cao trong CSDL"
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                    <span>Lọc câu hỏi trùng</span>
-                    {duplicateCount > 0 && (
-                      <span className="ml-0.5 px-1.5 py-0.2 bg-amber-600 text-white rounded-full text-[10px] font-bold animate-pulse">
-                        {duplicateCount}
-                      </span>
-                    )}
-                  </button>
-
-                  {/* Nút Huấn luyện lại NLP */}
-                  <button
-                    onClick={handleTrainKnowledge}
-                    disabled={isTraining}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-all cursor-pointer disabled:opacity-50"
-                    title="Nạp và đồng bộ tài liệu tri thức UTH chuyên sâu vào SQLite & kiểm tra kết nối Gemini AI"
-                  >
-                    {isTraining ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
-                    <span>{isTraining ? 'Đang huấn luyện NLP...' : '⚡ Huấn luyện lại Bot'}</span>
-                  </button>
-
-                  {/* Nút Thêm tri thức mới */}
-                  <button
-                    onClick={() => setIsAddKbOpen(true)}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Thêm câu hỏi</span>
-                  </button>
-                </div>
+            <section className="adm-card adm-library">
+              <div className="adm-search">
+                <label>
+                  <Search size={18}/>
+                  <input type="search" aria-label="Tìm tri thức" value={kbSearchTerm}
+                    onChange={e => setKbSearchTerm(e.target.value)} placeholder="Tìm câu hỏi, câu trả lời, từ khóa…"/>
+                </label>
+                <select className="adm-btn" aria-label="Chuyên mục" value={kbCategoryFilter} onChange={e => setKbCategoryFilter(e.target.value)}>
+                  <option value="Tất cả">Tất cả chuyên mục</option>
+                  {categories.map(cat => <option key={cat}>{cat}</option>)}
+                </select>
+                <button className="adm-btn adm-primary" onClick={() => setIsAddKbOpen(true)}><Plus/>Thêm câu hỏi</button>
               </div>
-
-              {/* Category Filter Tabs */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
-                <span className="text-[11.5px] font-medium text-slate-400 mr-1 flex items-center gap-1">
-                  <Filter className="w-3 h-3" />
-                  <span>Chuyên mục:</span>
-                </span>
-                {[
-                  'Tất cả', 
-                  'Cơ sở & Tổ chức', 
-                  'Tuyển sinh & Ngành học', 
-                  'Học vụ & Đào tạo', 
-                  'Quy chế tín chỉ & Đăng ký môn', 
-                  'Học phí & Tài chính', 
-                  'Học bổng & Khen thưởng', 
-                  'Hệ thống & E-learning', 
-                  'Thư viện & Dịch vụ', 
-                  'Ký túc xá & Nội trú', 
-                  'Y tế & Bảo hiểm', 
-                  'Chuẩn đầu ra & Tốt nghiệp', 
-                  'Điểm rèn luyện & Phong trào',
-                  'Bãi giữ xe & Cơ sở'
-                ].map((cat) => (
-                  <button
-                    key={cat}
-                    onClick={() => setKbCategoryFilter(cat)}
-                    className={`px-2.5 py-1 text-xs rounded-full transition-all cursor-pointer ${
-                      kbCategoryFilter === cat
-                        ? 'bg-[#008272] text-white font-semibold shadow-xs'
-                        : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
+              <div className="adm-tools">
+                <button onClick={() => setIsBatchKbOpen(true)}><Upload/>Nhập tệp</button>
+                <button onClick={handleExportKbCsv}><FileSpreadsheet/>Xuất CSV</button>
+                <button onClick={handleExportKbJson}><Download/>Xuất JSON</button>
+                <button onClick={() => setIsDuplicateCenterOpen(true)}>
+                  <Layers/>Lọc câu trùng{duplicateCount > 0 && ' (' + duplicateCount + ')'}
+                </button>
+                <button onClick={handleTrainKnowledge} disabled={isTraining}>
+                  {isTraining ? <RefreshCw className="animate-spin"/> : <Zap/>}
+                  {isTraining ? 'Đang huấn luyện…' : 'Huấn luyện lại bot'}
+                </button>
+                <button onClick={() => { setGuideModalTab('rag_architecture'); setIsGuideModalOpen(true); }}>
+                  <HelpCircle/>Hướng dẫn RAG
+                </button>
               </div>
-
-              {/* Status banner */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
-                <div className="flex items-center gap-3">
-                  <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded font-medium border border-emerald-200">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    Động cơ: Google Gemini 3.5 AI & Python NLP RAG
-                  </span>
-                  <span className="text-slate-500">
-                    Đã lập chỉ mục: <strong className="text-slate-800">{knowledgeBase.length}</strong> câu hỏi
-                  </span>
-                </div>
-                <div className="text-slate-400 text-[11px]">
-                  Cập nhật lần cuối: {config.lastTrainedAt || '28/10/2026'}
-                </div>
-              </div>
+            </section>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-slate-600">
+              <span role="status">{visibleKnowledge.length} / {knowledgeBase.length} câu hỏi</span>
+              {config.lastTrainedAt && <span>Lần huấn luyện gần nhất {config.lastTrainedAt}</span>}
             </div>
-
-            {/* Knowledge Cards Grid */}
-            {/* Knowledge Cards Grid or Skeleton */}
             {isTraining || isLoadingData ? (
               <KnowledgeCardSkeleton count={6} />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {knowledgeBase
-                .filter(k => {
-                  const matchSearch = k.question.toLowerCase().includes(kbSearchTerm.toLowerCase()) || 
-                    k.keywords.some(kw => kw.toLowerCase().includes(kbSearchTerm.toLowerCase())) ||
-                    k.answer.toLowerCase().includes(kbSearchTerm.toLowerCase());
-                  const matchCat = kbCategoryFilter === 'Tất cả' || k.category === kbCategoryFilter;
-                  return matchSearch && matchCat;
-                })
-                .map((item) => (
+              <div className="adm-docs grid grid-cols-1 md:grid-cols-2 gap-4">
+                {!visibleKnowledge.length && <div className="adm-card p-8 text-center col-span-full">
+                  Không tìm thấy câu hỏi phù hợp.
+                  <button className="adm-btn mx-auto mt-4" onClick={() => { setKbSearchTerm(''); setKbCategoryFilter('Tất cả'); }}>
+                    <RotateCcw size={15}/>Đặt lại
+                  </button>
+                </div>}
+                {visibleKnowledge.map((item) => (
                   <div key={item.id} className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex flex-col justify-between hover:border-[#008272]/50 transition-colors">
                     <div>
                       <div className="flex items-center justify-between mb-2.5">
@@ -1666,12 +1272,12 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
 
         {/* ===================== TAB 4: CẤU HÌNH & TEST QUERY BOT ===================== */}
         {activeTab === 'bot_config' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-200">
+          <div className="adm-config grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-200">
             {/* Bot Config */}
             <div className="lg:col-span-5 bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
-              <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider flex items-center gap-2">
+              <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-[#008272]" />
-                <span>Cấu hình Trợ lý ảo UTH</span>
+                <span>Cấu hình trợ lý</span>
               </h3>
 
               <div>
@@ -1812,9 +1418,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
                   <div>
-                    <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider flex items-center gap-2">
+                    <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
                       <Play className="w-4 h-4 text-[#008272]" />
-                      <span>AI Playground (Thử nghiệm truy vấn)</span>
+                      <span>Thử nghiệm trợ lý</span>
                     </h3>
                     <p className="text-[11.5px] text-slate-500 mt-0.5">
                       Kiểm thử phản hồi thực tế của Bot theo từng phân quyền người dùng
@@ -1879,18 +1485,20 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
 
                   {/* Chọn sinh viên đối chiếu nếu là Sinh viên hoặc Phụ huynh */}
                   {testRole !== 'guest' && (
-                    <div className="pt-2 border-t border-slate-200/60 flex items-center gap-2">
+                    <div className="pt-2 border-t border-slate-200/60 flex flex-col gap-2">
                       <span className="text-xs text-slate-600 font-medium whitespace-nowrap">
                         Sinh viên kiểm thử:
                       </span>
                       <select
+                        aria-label="Sinh viên kiểm thử"
                         value={testMssv}
                         onChange={(e) => setTestMssv(e.target.value)}
-                        className="flex-1 text-xs px-2.5 py-1.5 bg-white rounded-lg border border-slate-300 focus:outline-none focus:border-[#008272] text-slate-800 font-medium"
+                        className="min-w-0 w-full text-xs px-2.5 py-1.5 bg-white rounded-lg border border-slate-300 focus:outline-none focus:border-[#008272] text-slate-800 font-medium"
                       >
-                        {students.slice(0, 10).map((st) => (
+                        {!students.length && <option value="">Không có sinh viên phù hợp</option>}
+                        {students.map((st) => (
                           <option key={st.mssv} value={st.mssv}>
-                            {st.name} ({st.mssv}) • {st.major} • GPA: {st.cpa4}
+                            {st.name} ({st.mssv}) • {st.major} • GPA {st.gpa4}
                           </option>
                         ))}
                       </select>
@@ -1901,7 +1509,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                 {/* 2. Bộ câu hỏi mẫu 1-click (Quick Test Presets) */}
                 <div className="space-y-1.5">
                   <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
-                    Gợi ý câu hỏi kiểm thử nhanh (1-Click Presets):
+                    Câu hỏi gợi ý
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {testRole === 'guest' && (
@@ -2007,7 +1615,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                     value={testQuery}
                     onChange={(e) => setTestQuery(e.target.value)}
                     placeholder="Nhập câu hỏi test: 'Học phí kỳ này bao nhiêu?', 'Cơ sở 1 ở đâu?'..."
-                    className="flex-1 px-3.5 py-2.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:border-[#008272] shadow-2xs"
+                    className="min-w-0 flex-1 px-3.5 py-2.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:border-[#008272] shadow-2xs"
                     onKeyDown={(e) => e.key === 'Enter' && handleRunPlayground()}
                   />
                   <button
@@ -2803,12 +2411,12 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
         {activeTab === 'backup_recovery' && (
           <BackupRecoveryCenter />
         )}
-      </main>
+      </AdminShell>
 
       {/* ===================== MODAL CHI TIẾT SINH VIÊN ===================== */}
       {selectedStudent && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-6 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col border border-slate-200 overflow-hidden animate-in fade-in duration-150">
+          <div role="dialog" aria-label="Hồ sơ sinh viên" aria-modal="true" className="adm-detail bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col border border-slate-200 overflow-hidden animate-in fade-in duration-150">
             {/* Modal Header */}
             <div className="bg-slate-900 text-white p-5 flex items-center justify-between border-b border-slate-800">
               <div className="flex items-center gap-4">
@@ -2823,7 +2431,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                   />
                 </div>
                 <div>
-                  <h3 className="font-bold text-base sm:text-lg flex items-center gap-2">
+                  <h3 className="font-bold text-base sm:text-lg flex flex-wrap items-center gap-2">
                     <span>{selectedStudent.name}</span>
                     <span className="text-xs bg-teal-500/20 text-teal-300 border border-teal-500/30 px-2 py-0.5 rounded font-mono">
                       {selectedStudent.mssv}
@@ -2836,6 +2444,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
               </div>
 
               <button
+                aria-label="Đóng"
                 onClick={() => setSelectedStudent(null)}
                 className="text-slate-400 hover:text-white p-1 rounded-md cursor-pointer transition-colors"
               >
@@ -2844,7 +2453,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
             </div>
 
             {/* Quick Metrics Bar */}
-            <div className="bg-slate-50 px-6 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4 text-xs">
+            <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-1.5">
                 <GraduationCap className="w-4 h-4 text-[#008272]" />
                 <span>Tín chỉ:</span>
@@ -2876,14 +2485,14 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
             </div>
 
             {/* Modal Tabs */}
-            <div className="px-6 pt-3 border-b border-slate-200 flex space-x-4 text-xs font-semibold">
+            <div className="px-4 sm:px-6 pt-3 border-b border-slate-200 flex space-x-4 text-xs font-semibold overflow-x-auto shrink-0 whitespace-nowrap">
               <button
                 onClick={() => setStudentModalTab('grades')}
                 className={`pb-2 border-b-2 transition-colors cursor-pointer ${
                   studentModalTab === 'grades' ? 'border-[#008272] text-[#008272]' : 'border-transparent text-slate-500'
                 }`}
               >
-                Điểm số từng môn
+                Điểm số
               </button>
               <button
                 onClick={() => setStudentModalTab('schedule')}
@@ -2891,7 +2500,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                   studentModalTab === 'schedule' ? 'border-[#008272] text-[#008272]' : 'border-transparent text-slate-500'
                 }`}
               >
-                Lịch học & Môn đang học
+                Lịch học
               </button>
               <button
                 onClick={() => setStudentModalTab('courses')}
@@ -2899,7 +2508,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                   studentModalTab === 'courses' ? 'border-[#008272] text-[#008272]' : 'border-transparent text-slate-500'
                 }`}
               >
-                Môn đã đăng ký & Sắp tới
+                Học phần
               </button>
               <button
                 onClick={() => setStudentModalTab('tuition')}
@@ -2907,7 +2516,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                   studentModalTab === 'tuition' ? 'border-[#008272] text-[#008272]' : 'border-transparent text-slate-500'
                 }`}
               >
-                Chi tiết Học phí
+                Học phí
               </button>
               <button
                 onClick={() => setStudentModalTab('assignments')}
@@ -2915,12 +2524,12 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                   studentModalTab === 'assignments' ? 'border-[#008272] text-[#008272]' : 'border-transparent text-slate-500'
                 }`}
               >
-                <span>Bài tập Elearning ({(selectedStudent.assignments || []).length})</span>
+                <span>Bài tập ({(selectedStudent.assignments || []).length})</span>
               </button>
             </div>
 
             {/* Modal Body Content */}
-            <div className="p-6 overflow-y-auto max-h-[60vh] space-y-4 text-xs">
+            <div className="p-3 sm:p-6 overflow-y-auto max-h-[60vh] space-y-4 text-xs">
               {/* TAB CHI TIẾT ĐIỂM SỐ */}
               {studentModalTab === 'grades' && (
                 <div className="space-y-4">
@@ -2932,7 +2541,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                   ) : selectedStudent.semestersGrades && selectedStudent.semestersGrades.length > 0 ? (
                     selectedStudent.semestersGrades.map((sem, sIdx) => (
                       <div key={sIdx} className="border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
-                        <div className="bg-gradient-to-r from-teal-50 to-slate-100 px-4 py-2.5 font-bold text-slate-800 flex justify-between items-center border-b border-slate-200">
+                        <div className="bg-gradient-to-r from-teal-50 to-slate-100 px-4 py-2.5 font-bold text-slate-800 flex flex-wrap gap-2 justify-between items-center border-b border-slate-200">
                           <span className="flex items-center gap-2">
                             <span className="w-2 h-2 rounded-full bg-[#008272]"></span>
                             <span>{sem.name}</span>
@@ -2946,7 +2555,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                             </span>
                           </div>
                         </div>
-                        <table className="w-full text-left border-collapse">
+                        <table className="adm-grades w-full text-left border-collapse">
                           <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 text-[11px]">
                             <tr>
                               <th className="p-2.5">Mã môn</th>
@@ -2964,16 +2573,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                           <tbody className="divide-y divide-slate-100">
                             {sem.courses.map((c: any, cIdx: number) => (
                               <tr key={cIdx} className="hover:bg-slate-50">
-                                <td className="p-2.5 font-mono text-slate-500">{c.code}</td>
-                                <td className="p-2.5 font-medium text-slate-900">{c.name}</td>
-                                <td className="p-2.5 text-center">{c.credits}</td>
-                                <td className="p-2.5 text-center">{c.attendance}</td>
-                                <td className="p-2.5 text-center">{c.midterm}</td>
-                                <td className="p-2.5 text-center">{c.finalExam}</td>
-                                <td className="p-2.5 text-center font-bold text-slate-900">{c.score10}</td>
-                                <td className="p-2.5 text-center font-bold text-[#008272]">{c.scoreLetter}</td>
-                                <td className="p-2.5 text-center font-bold">{c.score4}</td>
-                                <td className="p-2.5 text-center">
+                                <td data-label="Mã môn" className="p-2.5 font-mono text-slate-500">{c.code}</td>
+                                <td data-label="Môn học" className="p-2.5 font-medium text-slate-900">{c.name}</td>
+                                <td data-label="Tín chỉ" className="p-2.5 text-center">{c.credits}</td>
+                                <td data-label="Chuyên cần" className="p-2.5 text-center">{c.attendance}</td>
+                                <td data-label="Giữa kỳ" className="p-2.5 text-center">{c.midterm}</td>
+                                <td data-label="Cuối kỳ" className="p-2.5 text-center">{c.finalExam}</td>
+                                <td data-label="Thang 10" className="p-2.5 text-center font-bold text-slate-900">{c.score10}</td>
+                                <td data-label="Điểm chữ" className="p-2.5 text-center font-bold text-[#008272]">{c.scoreLetter}</td>
+                                <td data-label="Thang 4" className="p-2.5 text-center font-bold">{c.score4}</td>
+                                <td data-label="Kết quả" className="p-2.5 text-center">
                                   <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
                                     c.status === 'Đạt' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
                                   }`}>
@@ -3418,7 +3027,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
             </div>
 
             {/* Modal Footer */}
-            <div className="bg-slate-50 px-6 py-3 border-t border-slate-200 flex items-center justify-between">
+            <div className="bg-slate-50 px-3 sm:px-6 py-3 border-t border-slate-200 flex items-center justify-between">
               <button
                 type="button"
                 onClick={() => {
@@ -3429,7 +3038,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs transition-colors"
               >
                 <Edit3 className="w-3.5 h-3.5" />
-                <span>Chỉnh sửa thông tin sinh viên</span>
+                <span>Chỉnh sửa hồ sơ</span>
               </button>
 
               <button

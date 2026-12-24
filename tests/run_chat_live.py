@@ -250,7 +250,7 @@ def mount_demo_ui(app):
     from fastapi.responses import FileResponse
     from fastapi.staticfiles import StaticFiles
 
-    for path in ("/login", "/public", "/parent", "/portal"):
+    for path in ("/login", "/public", "/parent", "/portal", "/admin"):
         app.add_api_route(path, lambda: FileResponse("web/index.html"), methods=["GET"])
     app.mount("/", StaticFiles(directory="web"))
 
@@ -298,6 +298,59 @@ def login_recovery(browser, url, expect):
         print("QA login recovery ok", flush=True)
     finally:
         page.close()
+
+
+def admin_check(browser, url, expect):
+    """Verify the dashboard against the isolated seed, including mobile navigation."""
+    page = browser.new_page(viewport={"width": 1366, "height": 820})
+    page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(url + "/") else r.abort())
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+
+    def button(label):
+        return page.get_by_role("button", name=label, exact=True)
+
+    try:
+        page.goto(url + "/login")
+        page.get_by_placeholder("Tên người dùng", exact=True).fill("admin")
+        page.get_by_placeholder("Mật khẩu", exact=True).fill("Admin@123")
+        with page.expect_response("**/api/admin/stats") as response:
+            button("Đăng nhập").click()
+        stats = response.value.json()["stats"]
+        expect(page.locator(".adm-total strong")).to_have_text(str(stats["totalStudents"]))
+        assert sum(stats["facultyCounts"].values()) == stats["totalStudents"]
+        faculty = next(iter(stats["facultyCounts"]))
+        page.get_by_title("Xem sinh viên khoa " + faculty, exact=True).click()
+        count = page.locator(".adm-search [role=status]")
+        expect(count).to_have_text(f'{stats["facultyCounts"][faculty]} sinh viên')
+        button("Tổng quan").click()
+        page.locator(".adm-debt").click()
+        expect(count).to_have_text(f'{stats["debtStudentsCount"]} sinh viên')
+        button("Đặt lại").click()
+        page.get_by_role("searchbox").fill("056205001234")
+        expect(count).to_have_text("1 sinh viên")
+        page.set_viewport_size({"width": 390, "height": 844})
+        button("Nguyễn Văn A").click()
+        expect(page.locator(".adm-grades").first).to_be_visible()
+        button("Đóng hồ sơ").click()
+        for tab in ("Kho tri thức", "Cấu hình bot", "Nhật ký & giám sát", "Sao lưu & khôi phục", "Tổng quan", "Sinh viên"):
+            button("Mở menu").click()
+            button(tab).click()
+            if tab == "Kho tri thức":
+                search = page.get_by_role("searchbox", name="Tìm tri thức")
+                search.fill("thanh lap")
+                expect(page.locator(".adm-docs")).to_contain_text("thành lập")
+                search.clear()
+            if tab == "Cấu hình bot":
+                expect(page.get_by_label("Sinh viên kiểm thử")).to_have_value("056205001234")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), tab
+        button("Mở menu").click()
+        button("Đăng xuất").click()
+        page.wait_for_url("**/login")
+        assert not errors, errors
+        print("Admin dashboard, filters, profile and mobile navigation passed", flush=True)
+    finally:
+        page.context.close()
 
 
 def browser_check(app, mode):
@@ -366,6 +419,7 @@ def browser_check(app, mode):
         try:
             if not cloud:
                 login_recovery(browser, url, expect)
+                admin_check(browser, url, expect)
             devices = [
                 ("guest", 1366, 820),
                 ("student", 1366, 820),
