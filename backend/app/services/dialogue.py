@@ -11,7 +11,14 @@ from datetime import datetime, timedelta, timezone
 from backend.app.services.curated_knowledge import campus_answer, find_curated_answer
 from backend.app.services.nlp_engine import normalize_student_slang, remove_accents
 
-from backend.app.services.week_plan import DAY, DAYS, week_rows, weekly_answer
+from backend.app.services.week_plan import (
+    DAY,
+    DAYS,
+    LABEL,
+    weekdays,
+    week_rows,
+    weekly_answer,
+)
 
 VIETNAM = timezone(timedelta(hours=7))
 CREDITS = r"\b(?:tin chi|(?:nhieu|may|nhieu nua|\d+) tin\b|du tin\b|so tin|tin con thieu|tin nua|tin roi)"
@@ -57,7 +64,7 @@ def social(q):
             "Chào bạn! Bạn muốn xem lịch học, điểm, bài tập hay tiến độ tích lũy tín chỉ kỳ này?",
         )
     if re.fullmatch(
-        r"cam on (?:nha truong|ban|bot)(?: da)? (?:ho tro|tu van|giai dap)(?: nhe| nha| a)?",
+        r"(?:xin |da |vang )?cam on (?:nha truong|ban|bot|em|ad|thay co)(?: da)? (?:ho tro|tu van|giai dap)(?: cho)?(?: gia dinh|phu huynh|minh|em|toi)?(?: nhieu)?(?: nhe| nha| a)?",
         q,
     ):
         return Answer(
@@ -508,20 +515,21 @@ def _timetable(q, previous, schedule, student, parent, followup):
                 "SCHEDULE",
                 "Mình chưa thấy buổi học nào ở phòng đó trong thời khóa biểu.",
             )
-    days = list(dict.fromkeys(DAYS.get(d, d) for d in re.findall(DAY, q)))
+    days = weekdays(q)
     if (
         not days
         and not re.search(r"hom nao|ngay nao|thu may|ca tuan|tuan nay", q)
         and re.search(r"(gio|phong|giang vien|ai day|thay nao|co nao)", q)
     ):
-        days = [DAYS.get(d, d) for d in re.findall(DAY, previous)]
+        days = weekdays(previous)
     owner = ("Cháu " if parent else "") + student["name"]
+    day_labels = " và ".join(label for day, label in LABEL.items() if day in days)
     if days:
-        schedule = [x for x in schedule if x["day"].upper() in {"T" + d for d in days}]
+        schedule = [x for x in schedule if x["day"].upper() in days]
         if not schedule:
             return Answer(
                 "SCHEDULE",
-                f"**Thứ {days[0]}** {owner} không có lịch học trong thời khóa biểu này.",
+                f"**{day_labels}** {owner} không có lịch học trong thời khóa biểu này.",
             )
     requested = set(re.findall(r"\b(?:buoi|ca) (sang|chieu|toi)\b", q))
     if len(requested) == 1:
@@ -628,14 +636,14 @@ def _timetable(q, previous, schedule, student, parent, followup):
         if re.search("tuan sau|tuan toi", q)
         else ("tuần trước" if "tuan truoc" in q else "tuần này")
     )
-    label = " và ".join("Thứ " + d for d in days) or week_label
+    label = day_labels or week_label
     lines = [
         f"- **{x['day']}**: {x['course']} — {x['time']} | Phòng **{x['room']}** ({x.get('campus') or 'chưa rõ cơ sở'}) | GV: {x.get('lecturer') or 'chưa rõ'}"
         for x in schedule
     ]
-    for d in days:
-        if not any(x["day"] == "T" + d for x in schedule):
-            lines.append(f"- Thứ {d} không có lịch học.")
+    for d, day_label in LABEL.items():
+        if d in days and not any(x["day"] == d for x in schedule):
+            lines.append(f"- {day_label} không có lịch học.")
     detail = ""
     if requested:
         sessions = [_session(x) for x in schedule]
@@ -1583,6 +1591,25 @@ def _focused_facts(q, student, kb, parent):
     return None
 
 
+def _calendar_query(text):
+    # Preserve time separators and distinguish "tới" (until) from "tối" (PM).
+    text = re.sub(r"\b(\d{1,2}):(\d{2})\b", r"\1 giờ \2", text.lower())
+    text = re.sub(r"\b\d+:\d+\b", "gio khong hop le", text)
+    text = re.sub(
+        r"(?<!giờ )(?<!gio )\b(\d{1,2})\s*[-–]\s*(?=\d{1,2}\s*(?:giờ|gio|h))",
+        r"\1 giờ đến ",
+        text,
+    )
+    text = re.sub(r"(?<=\d)\s*[-–]\s*(?=\d)", " đến ", text)
+    text = re.sub(r"\b(?:tới|toi)\s+(?=\d)", "đến ", text)
+    text = re.sub(r"\btôi\b", "mình", text)
+    q = norm(text)
+    q = re.sub(r"\btu (\d{1,2}) den (\d{1,2})\b", r"tu \1 gio den \2", q)
+    if len(re.findall(DAY, q)) > 1:
+        q = re.sub(r"\b(?:chu )?khong phai (?:la )?" + DAY, "", q).strip()
+    return q
+
+
 def decide(query, history, role, student, kb):
     q = norm(query)
     if len(re.findall(DAY, q)) > 1:
@@ -1778,14 +1805,27 @@ def decide(query, history, role, student, kb):
             "SCHEDULE",
             "Bạn vào **Cổng sinh viên → Thời khóa biểu**. Mỗi buổi học đều ghi giờ, phòng và giảng viên.",
         )
-    clock_text = re.sub(r"\b(\d{1,2}):(\d{2})\b", r"\1 giờ \2", query)
-    clock_query = (
-        norm(re.sub(r"\btôi\b", "mình", clock_text, flags=re.I))
-        if re.search(r"\d+\s*(?:giờ|h|gio)", clock_text, re.I)
-        else q
-    )
+    if student and "lich thi" in q and re.search(r"\b(?:lich hoc|thoi khoa bieu)\b", q):
+        classes = timetable(
+            q.replace("lich thi", ""), previous, last_reply, student, parent
+        )
+        return Answer(
+            "SCHEDULE",
+            classes.text
+            + "\nMình chưa có dữ liệu lịch thi. Bạn kiểm tra thêm thông báo thi trên cổng sinh viên nhé.",
+        )
     weekly = weekly_answer(
-        clock_query, previous, student, parent, now_vn().date(), _session
+        _calendar_query(query),
+        previous,
+        student,
+        parent,
+        now_vn().date(),
+        _session,
+        recent=(
+            _calendar_query(t["text"])
+            for t in reversed(history[-12:])
+            if t["role"] == "user"
+        ),
     )
     if weekly:
         return Answer("SCHEDULE" if student else "PII_BLOCKED", weekly)

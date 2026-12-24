@@ -717,6 +717,167 @@ def main():
         ]
     )
 
+    # Alternate days and time ranges without carrying the wrong slot across topics.
+    conversation(
+        [
+            (
+                "Thứ 2 mình đi làm từ 09:30 đến 12:00 có trùng lịch không?",
+                ["Thứ 2", "07:30", "11:00", "trùng"],
+                ["không trùng"],
+            ),
+            (
+                "Còn thứ 5 thì sao?",
+                ["Thứ 5", "09:30", "trùng", "11:45"],
+                ["Thứ 2", "không trùng"],
+            ),
+            ("Đổi sang 11h45 - 14h thì sao?", ["Thứ 5", "không trùng"], []),
+            ("Vậy thứ 3?", ["Thứ 3", "trùng", "16:30"], ["không trùng"]),
+            (
+                "Nếu từ 4 giờ rưỡi đến 6 giờ chiều thì sao?",
+                ["Thứ 3", "16:30", "18:00", "không trùng"],
+                [],
+            ),
+            ("GPA của mình hiện tại?", ["3.88"], ["16:30"]),
+            ("Thứ 3 học môn gì?", ["Trí tuệ", "13:00"], ["trùng"]),
+        ]
+    )
+    conversation(
+        [
+            (
+                "Tuần này cháu rảnh từ 9h đến 12h những ngày nào?",
+                ["Thứ 3", "Thứ 4", "Thứ 6", "Thứ 7", "Chủ nhật", "09:00", "12:00"],
+                ["thứ mấy?"],
+            ),
+            ("Còn từ 13h đến 15h?", ["Thứ 2", "Thứ 5", "13:00", "15:00"], ["thứ mấy?"]),
+            (
+                "Thứ 2 và thứ 3 cháu có bận từ 13h đến 15h không?",
+                ["Thứ 2", "Thứ 3", "16:30", "không trùng"],
+                ["Thứ 5"],
+            ),
+            (
+                "Thứ 6 từ 6 đến 8 giờ tối cháu có lớp không?",
+                ["18:00", "20:00", "20:30", "trùng"],
+                ["không trùng"],
+            ),
+            ("Thứ 6 từ 21h tới 7h có trùng không?", ["cùng một ngày"], ["không trùng"]),
+        ],
+        "parent",
+        parent,
+    )
+    ask("Thứ 2 tôi có bận từ 11h tới 12h không?", ["không trùng", "11:00"])
+    ask("Thứ 3 mình rảnh từ 12h30 đến 13h không?", ["không trùng", "13:00"])
+    ask(
+        "Thứ 3 mình rảnh từ 12h30 đến 13h01 không?", ["trùng", "13:00"], ["không trùng"]
+    )
+    ask(
+        "Thứ 3 lúc 13:75 mình có trùng lịch học không?",
+        ["giờ", "hợp lệ"],
+        ["không trùng"],
+    )
+    ask("Thứ 6 từ 2h đến 4h chiều có trùng không?", ["14:00", "16:00", "không trùng"])
+    ask(
+        "Thu 2 tu 9h toi 12h co trung lich khong?",
+        ["09:00", "12:00", "11:00", "trùng"],
+        ["không trùng"],
+    )
+    ask(
+        "Thứ 3 lúc 16h30 học xong chưa, còn trùng giờ làm không?",
+        ["16:30", "không trùng"],
+        [],
+    )
+    ask(
+        "Thứ 3 mình làm 12-14h có trùng lịch không?",
+        ["12:00", "14:00", "16:30"],
+        ["không trùng"],
+    )
+    ask("Thứ 2 mình rảnh từ 09:3 đến 12:00 không?", ["giờ", "hợp lệ"], ["không trùng"])
+    ask(
+        "Thứ 6 có trùng ca làm 17h30-18h30 không?",
+        ["17:30", "18:30", "20:30"],
+        ["không trùng"],
+    )
+    ask(
+        "Thứ 2 mình có bận từ 11 giờ tới 1 giờ chiều không?",
+        ["11:00", "13:00", "không trùng"],
+    )
+    ask("Thứ 2 mình học hết 3 giờ hay 4 giờ?", ["3 giờ 30 phút"], ["trùng"])
+    ask(
+        "Thứ 2 tôi bận từ 08:00 tới 10:00 không?",
+        ["đăng nhập"],
+        ["07:30"],
+        role="guest",
+        token=None,
+    )
+
+    conversation(
+        [
+            ("Thứ 2 từ 9h đến 12h mình bận không?", ["Thứ 2", "11:00"], []),
+            ("Vậy từ 13h đến 17h thì sao?", ["không trùng"], []),
+            (
+                "À nhầm, ý mình hỏi thứ 3 chứ không phải thứ 2",
+                ["13:00", "17:00", "trùng", "16:30"],
+                ["Thứ 2", "không trùng"],
+            ),
+            (
+                "Trong tuần những hôm nào mình rảnh cả buổi sáng?",
+                ["Thứ 3", "Thứ 4"],
+                ["Thứ 2"],
+            ),
+            (
+                "Còn buổi tối sau 18h thì hôm nào bận?",
+                ["Thứ 6", "20:30", "Mạng máy tính"],
+                ["Thứ 2"],
+            ),
+            (
+                "So sánh thứ 2 với thứ 5 thì hôm nào phải đi học sớm hơn?",
+                ["Thứ 2", "sớm hơn", "07:30", "09:15"],
+                ["Thứ 6"],
+            ),
+            (
+                "Giữa thứ 5 và thứ 6 thì ngày nào học nhiều tiếng hơn?",
+                ["Thứ 6", "dài hơn", "2 giờ 45 phút", "2 giờ 30 phút", "15 phút"],
+                [],
+            ),
+            ("T2 và T3 học ngày nào lâu hơn?", ["bằng nhau", "3 giờ 30 phút"], []),
+            (
+                "Thứ 2 với thứ 4 ngày nào vào lớp muộn hơn?",
+                ["Thứ 4", "không có", "07:30"],
+                ["muộn hơn"],
+            ),
+        ]
+    )
+    conversation(
+        [
+            (
+                "So sánh thứ 2 và thứ 5 thì hôm nào cháu về sớm hơn?",
+                ["Thứ 2", "về sớm hơn", "11:00", "11:45"],
+                [],
+            ),
+            (
+                "Khoan, cô nhầm, so sánh thứ 4 và thứ 7 thì hôm nào cháu về muộn hơn?",
+                ["Thứ 7", "về muộn hơn", "20:30", "16:30"],
+                ["Thứ 2"],
+            ),
+            (
+                "Chủ nhật cháu có lịch học hay lịch thi nào không em?",
+                ["Chủ nhật", "không có lịch học", "chưa có dữ liệu lịch thi"],
+                ["không có lịch thi"],
+            ),
+            (
+                "Thứ 2 lịch thi và lịch học của cháu thế nào?",
+                ["07:30", "chưa có dữ liệu lịch thi"],
+                ["20:30"],
+            ),
+            (
+                "Cảm ơn em đã hỗ trợ gia đình nhé",
+                ["anh chị", "Không có gì"],
+                ["facebook"],
+            ),
+        ],
+        "parent",
+        bp,
+        other,
+    )
     # Replay the reported mobile exchange, then ask questions requiring computations.
     conversation(
         [
@@ -911,6 +1072,50 @@ def main():
             "Luật" in decide("Tuần sau mình học gì?", [], "student", current, []).text,
             "week selection",
         )
+        for question, before, expected, excluded in [
+            (
+                "Vậy lúc 9h30?",
+                "Thứ 2 tuần sau lúc 8h có trùng lịch không?",
+                "Luật",
+                "không trùng",
+            ),
+            (
+                "Còn thứ 3?",
+                "Thứ 2 tuần sau lúc 8h có trùng lịch không?",
+                "không trùng",
+                "Toán",
+            ),
+            (
+                "Thứ 2 tuần này lúc 8h có bận không?",
+                "Thứ 2 tuần sau lúc 8h có trùng lịch không?",
+                "Toán",
+                "Luật",
+            ),
+            (
+                "Còn 8h?",
+                "Thứ 2 tuần trước 9h có trùng lịch học không?",
+                "14/12/2026",
+                "Toán",
+            ),
+            (
+                "Còn tuần sau?",
+                "Thứ 2 lúc 9h30 có trùng lịch học không?",
+                "Luật",
+                "Thứ 3",
+            ),
+            ("Thứ 2 từ 8-10h có trùng không?", "", "08:00", "không trùng"),
+            ("Thứ 2 từ 8h đến 10h có trùng không?", "", "Toán", "Luật"),
+            ("Thứ 2 8h-9h có trùng không?", "", "08:00", "không trùng"),
+            ("Thứ 2 từ 7h đến 9h tối có bận không?", "", "19:00", "Toán"),
+            ("Thứ 2 em rảnh sau 8h không?", "", "Toán", "không trùng"),
+            ("Thứ 2 em rảnh trước 9h30 không?", "", "Toán", "không trùng"),
+        ]:
+            turns = [{"role": "user", "text": before}] if before else []
+            result = decide(question, turns, "student", current, [])
+            check(
+                result and expected in result.text and excluded not in result.text,
+                f"{before} -> {question} -> {result}",
+            )
         check(
             "Luật"
             not in decide("Tuần này học môn nào?", [], "student", current, []).text,
