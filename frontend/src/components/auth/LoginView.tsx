@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ChevronDown, Search, AlertCircle, X, ArrowLeft, ExternalLink, BookOpen, FileCheck } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
+import { BackendStatus } from './BackendStatus';
 
 interface LoginViewProps {
   onLoginSuccess: (mssv: string, role?: string) => void;
@@ -35,6 +36,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!username.trim()) {
       setErrorMessage('Vui lòng nhập Tên người dùng hoặc Mã số sinh viên.');
       return;
@@ -193,6 +195,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             Đăng nhập vào UTH
           </h2>
 
+          <BackendStatus />
           {errorMessage && (
             <div className="mb-4 p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-center gap-1.5">
               <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />

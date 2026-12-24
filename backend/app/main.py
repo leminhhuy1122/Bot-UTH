@@ -7,6 +7,10 @@ if hasattr(sys.stderr, 'reconfigure'):
 
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError, InterfaceError, TimeoutError as PoolTimeout
+from backend.app.db.session import engine, db_engine_type, is_postgres
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -22,9 +26,15 @@ from backend.app.api.v1.parent import router as parent_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Khởi tạo CSDL SQLite và nạp dữ liệu mẫu ban đầu
-    init_database()
-    yield
+    try:
+        if is_postgres:
+            # Confirm connectivity before migrations and data initialization.
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+        init_database()
+        yield
+    finally:
+        engine.dispose()
 
 app = FastAPI(
     title="UTH Virtual Assistant API",
@@ -70,18 +80,33 @@ for r in ALL_ROUTERS:
     app.include_router(r, prefix="/api/v1")
     app.include_router(r, prefix="/api")
 
+@app.exception_handler(OperationalError)
+@app.exception_handler(InterfaceError)
+@app.exception_handler(PoolTimeout)
+async def database_unavailable(request, exc):
+    return JSONResponse(
+        status_code=503,
+        content={"status": "unavailable", "detail": "Hệ thống chưa kết nối được cơ sở dữ liệu. Vui lòng thử lại sau."},
+        headers={"Cache-Control": "no-store", "Retry-After": "5"},
+    )
+
+
+@app.head("/", include_in_schema=False)
+@app.head("/api/health", include_in_schema=False)
 @app.get("/")
 @app.get("/api/health")
-async def health_check():
-    from backend.app.db.session import db_engine_type, is_postgres
-    return {
+def health_check():
+    # Run synchronous SQL in FastAPI's worker pool, not on the event loop.
+    with engine.connect() as connection:
+        connection.execute(text("SELECT 1"))
+    return JSONResponse({
         "status": "healthy",
         "service": "UTH Virtual Assistant FastAPI Backend",
         "version": "1.0.0",
         "database": db_engine_type,
         "is_postgres": is_postgres,
-        "platform": "Neon.tech Serverless Postgres (production)" if is_postgres else "SQLite Fallback"
-    }
+        "platform": "Neon.tech Serverless Postgres (production)" if is_postgres else "SQLite (local)"
+    }, headers={"Cache-Control": "no-store"})
 
 @app.get("/api/neon/status")
 async def neon_status():
@@ -106,9 +131,8 @@ async def neon_status():
     try:
         with engine.connect() as conn:
             pg_ver = conn.execute(text("SELECT version();")).scalar()
-        db = SessionLocal()
-        student_count = db.query(StudentProfile).count()
-        db.close()
+        with SessionLocal() as db:
+            student_count = db.query(StudentProfile).count()
         pg_latency = round((time.time() - t0) * 1000, 2)
         result["services"]["postgres"] = {
             "status": "healthy",
@@ -117,10 +141,10 @@ async def neon_status():
             "students_synced": student_count,
             "pgvector": "active"
         }
-    except Exception as e:
+    except Exception:
         result["services"]["postgres"] = {
             "status": "error",
-            "message": str(e)
+            "message": "PostgreSQL unavailable"
         }
 
     # 2. Test Neon Functions

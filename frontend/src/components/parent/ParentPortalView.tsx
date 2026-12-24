@@ -22,6 +22,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { BackendStatus } from '../auth/BackendStatus';
 import { useToast } from '../../contexts/ToastContext';
 
 interface ParentPortalViewProps {
@@ -64,6 +65,7 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!mssvInput.trim() || !birthDateInput.trim()) {
       setErrorMessage('Vui lòng nhập đầy đủ Mã số sinh viên và Ngày tháng năm sinh của con em.');
       return;
@@ -145,6 +147,7 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
             </div>
 
             <div className="p-6">
+              <BackendStatus />
               {errorMessage && (
                 <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />

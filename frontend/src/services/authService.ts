@@ -1,4 +1,5 @@
 import { StudentProfile } from '../types/uth';
+import { ensureBackendReady, temporaryFailure, timedFetch } from './backendStatus';
 import { apiUrl } from '../config/apiConfig';
 
 export interface AuthResponse {
@@ -13,85 +14,46 @@ export interface AuthResponse {
   student?: StudentProfile;
 }
 
-export async function loginApi(username: string, password?: string): Promise<AuthResponse> {
-  try {
-    const res = await fetch(apiUrl('/api/v1/auth/login'), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ username, password }),
-    });
+const unavailable = 'Máy chủ tạm thời chưa sẵn sàng. Vui lòng thử lại sau.';
 
-    if (res.status === 502 || res.status === 503 || res.status === 504) {
-      throw new Error('Máy chủ Backend UTH chưa sẵn sàng kết nối. Vui lòng kiểm tra chay_backend.bat hoặc chay_he_thong.bat.');
+async function authenticate(path: string, body: object) {
+  // Only these authentication routes are retried, once, after a fresh readiness check.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!await ensureBackendReady(attempt > 0)) throw new Error(unavailable);
+    let result: Awaited<ReturnType<typeof timedFetch>>;
+    try {
+      result = await timedFetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }, 25_000);
+    } catch {
+      continue;
     }
-
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.detail || 'Tên người dùng hoặc mật khẩu không chính xác');
+    const { response, data } = result;
+    if (temporaryFailure(response.status)) continue;
+    if (response.status === 429) throw new Error('Bạn đã thử quá nhiều lần. Vui lòng đợi rồi thử lại.');
+    if (!response.ok) {
+      if (response.status >= 500) throw new Error(unavailable);
+      throw new Error(typeof data?.detail === 'string' ? data.detail : 'Vui lòng kiểm tra lại thông tin đăng nhập.');
     }
-
-    const data: AuthResponse = await res.json();
-    if (data.token) {
-      localStorage.setItem('uth_jwt_token', data.token);
-    }
+    if (!data?.success || !data.token) throw new Error('Máy chủ chưa xác nhận đăng nhập. Vui lòng thử lại.');
+    localStorage.setItem('uth_jwt_token', data.token);
     return data;
-  } catch (error: any) {
-    if (error.message && (error.message.includes('Failed to fetch') || error.name === 'TypeError')) {
-      throw new Error('Không thể kết nối đến Máy chủ Backend UTH. Vui lòng kiểm tra chay_backend.bat!');
-    }
-    console.warn('Lỗi khi gọi API login:', error.message);
-    throw error;
   }
+  throw new Error('Kết nối bị gián đoạn. Vui lòng kiểm tra mạng và thử lại.');
 }
 
-export async function quickLoginApi(role: 'student' | 'admin' = 'student'): Promise<AuthResponse> {
-  try {
-    const res = await fetch(apiUrl('/api/v1/auth/quick-login'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role }),
-    });
-
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.detail || 'Không thể đăng nhập nhanh');
-    }
-
-    const data: AuthResponse = await res.json();
-    if (data.token) {
-      localStorage.setItem('uth_jwt_token', data.token);
-    }
-    return data;
-  } catch (error: any) {
-    console.warn('Lỗi khi gọi API quick-login:', error.message);
-    throw error;
-  }
+export function loginApi(username: string, password?: string): Promise<AuthResponse> {
+  return authenticate('/api/v1/auth/login', { username, password });
 }
 
-export async function verifyParentApi(mssv: string, birthDate: string): Promise<any> {
-  try {
-    const res = await fetch(apiUrl('/api/v1/parent/verify'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mssv, birthDate }),
-    });
+export function quickLoginApi(role: 'student' | 'admin' = 'student'): Promise<AuthResponse> {
+  return authenticate('/api/v1/auth/quick-login', { role });
+}
 
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.detail || 'Xác thực phụ huynh không thành công.');
-    }
-
-    const data = await res.json();
-    if (data.token) {
-      localStorage.setItem('uth_jwt_token', data.token);
-    }
-    return data;
-  } catch (error: any) {
-    console.warn('Lỗi khi gọi API verify phụ huynh:', error.message);
-    throw error;
-  }
+export function verifyParentApi(mssv: string, birthDate: string) {
+  return authenticate('/api/v1/parent/verify', { mssv, birthDate });
 }
 
 export async function logoutApi(): Promise<void> {

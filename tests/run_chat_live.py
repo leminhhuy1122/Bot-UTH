@@ -62,6 +62,9 @@ def launch(mode):
             PYTHON_DOTENV_DISABLED="1",
             DATABASE_URL="sqlite://",
             DATABASE_URL_UNPOOLED="",
+            RENDER="",
+            RENDER_SERVICE_ID="",
+            APP_ENV="test",
             JWT_SECRET_KEY=secrets.token_hex(32),
             OPENAI_API_KEY="",
             GEMINI_API_KEY="",
@@ -252,6 +255,51 @@ def mount_demo_ui(app):
     app.mount("/", StaticFiles(directory="web"))
 
 
+def login_recovery(browser, url, expect):
+    """Simulate a cold deployment and gateway failures without calling live services."""
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url + "/") else route.abort())
+    probes = []
+    logins = []
+
+    def probe(route):
+        probes.append(route.request.method)
+        if len(probes) == 1:
+            route.fulfill(status=503, json={"status": "unavailable"})
+        elif len(probes) == 2:
+            route.fulfill(status=200, content_type="text/html", body="Starting service")
+        else:
+            route.continue_()
+
+    def login(route):
+        logins.append(len(probes))
+        if len(logins) == 1:
+            route.fulfill(status=502, body="gateway")
+        else:
+            route.fulfill(status=401, json={"detail": "Sai thông tin đăng nhập"})
+
+    try:
+        page.route("**/api/health", probe)
+        page.route("**/api/v1/auth/login", login)
+        page.goto(url + "/login")
+        expect(page.get_by_role("status").filter(has_text="kết nối")).to_be_visible(timeout=3000)
+        page.get_by_placeholder("Tên người dùng", exact=True).fill("admin")
+        page.get_by_placeholder("Mật khẩu", exact=True).fill("Admin@123")
+        page.get_by_role("button", name="Đăng nhập", exact=True).click()
+        expect(page.get_by_text("Sai thông tin đăng nhập")).to_be_visible(timeout=15000)
+        assert logins == [3, 4] and probes == ["GET"] * 4, (logins, probes)
+        assert page.url.endswith("/login")
+        page.route("**/api/health", lambda r: r.fulfill(status=404), times=1)
+        page.goto(url + "/parent")
+        expect(page.get_by_role("button", name="Thử lại", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Thử lại", exact=True).click()
+        expect(page.get_by_text("Máy chủ đã sẵn sàng")).to_be_visible()
+        assert "chay_backend" not in page.locator("body").inner_text()
+        print("QA login recovery ok", flush=True)
+    finally:
+        page.close()
+
+
 def browser_check(app, mode):
     import uvicorn
     from playwright.sync_api import expect, sync_playwright
@@ -316,6 +364,8 @@ def browser_check(app, mode):
         )
         errors = []
         try:
+            if not cloud:
+                login_recovery(browser, url, expect)
             devices = [
                 ("guest", 1366, 820),
                 ("student", 1366, 820),
@@ -433,6 +483,13 @@ def browser_check(app, mode):
                                 ("hello", "Chào bạn"),
                                 ("tuần này có môn học gì không", "4 môn"),
                                 ("Hôm nào học về trễ nhất?", "20:30"),
+                                (
+                                    "Thứ 2 đi làm từ 09:30 tới 12:00 có trùng lịch không?",
+                                    "11:00",
+                                ),
+                                ("Còn thứ 5 thì sao?", "11:45"),
+                                ("Đổi sang 11h45 - 14h thì sao?", "không trùng"),
+                                ("Vậy thứ 3?", "16:30"),
                                 ("Em vắng 12/45 tiết thì bị cấm thi không?", "26,67%"),
                             ]
                         )

@@ -1,53 +1,66 @@
+import logging
 import os
+import time
 from pathlib import Path
-from sqlalchemy import create_engine, text
+
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import declarative_base, sessionmaker
-from backend.app.core.config import DATABASE_URL
+from backend.app.core.config import DATABASE_URL, DATABASE_URL_UNPOOLED
 
-# Chuẩn hóa tiền tố postgres:// thành postgresql:// (chuẩn SQLAlchemy 1.4+)
-db_url = DATABASE_URL
-if db_url.startswith("postgres://"):
-    db_url = db_url.replace("postgres://", "postgresql://", 1)
+logger = logging.getLogger(__name__)
 
-is_postgres = db_url.startswith("postgresql://") or db_url.startswith("postgresql+psycopg2://")
-engine = None
-db_engine_type = "Chua ket noi"
 
-if is_postgres:
-    # Tối ưu hóa chuyên sâu cho Neon.tech Serverless Postgres:
-    # 1. pool_pre_ping=True: Tự động kiểm tra sống còn của connection trước mỗi query,
-    #    đặc biệt quan trọng khi Neon vừa thức dậy từ trạng thái ngủ (Cold Start).
-    # 2. pool_recycle=300: Tái tạo kết nối sau 5 phút để chống idle timeout từ Cloudflare/PgBouncer.
-    # 3. pool_size=10, max_overflow=20: Cấu hình connection pool tối ưu cho PgBouncer Pooled Mode.
-    connect_args = {
-        "connect_timeout": 5
-    }
-    if "sslmode" not in db_url:
-        connect_args["sslmode"] = "require"
-
+def postgres_url(primary, direct, *, production):
+    """Direct is only an alternative configuration, never switch DBs after a failure."""
+    raw = primary.strip() or direct.strip()
+    if not production and (not raw or raw.startswith("sqlite:")):
+        return None
     try:
-        temp_engine = create_engine(
-            db_url,
-            pool_pre_ping=True,
-            pool_recycle=300,
-            pool_size=10,
-            max_overflow=20,
-            connect_args=connect_args,
-            echo=False
-        )
-        # Thử kết nối kiểm tra sống còn của remote DB
-        with temp_engine.connect() as conn:
-            conn.execute(text("SELECT 1;"))
-        engine = temp_engine
-        db_engine_type = "Neon.tech PostgreSQL (pgvector)"
-        print("[DATABASE] Da ket noi thanh cong toi CSDL Neon.tech PostgreSQL (pgvector)!")
-    except Exception as e:
-        print(f"[DATABASE] Khong the ket noi toi Neon.tech PostgreSQL: {e}")
-        print("[DATABASE] Tu dong chuyen sang CSDL SQLite cuc bo (data/uth_portal.db) de dam bao Backend hoat dong lien tuc...")
-        is_postgres = False
-        engine = None
+        url = make_url(raw)
+        if url.drivername in {"postgres", "postgresql", "postgresql+psycopg2"} and url.host and url.database:
+            return url.set(drivername="postgresql+psycopg2")
+    except (ValueError, TypeError, ArgumentError):
+        pass
+    raise RuntimeError("Configure DATABASE_URL with a valid PostgreSQL URL. Local SQLite is disabled in production.")
 
-if not is_postgres or engine is None:
+
+def connect_with_retry(dialect, conn_rec, args, kwargs):
+    """Retry opening a socket, never replay a query or transaction."""
+    from psycopg2 import OperationalError
+    for attempt in range(3):
+        try:
+            return dialect.connect(*args, **kwargs)
+        except OperationalError as exc:
+            if attempt == 2 or (exc.pgcode or "").startswith("28"):
+                raise
+            logger.warning("PostgreSQL connection failed. Retrying (%d/3).", attempt + 2)
+            time.sleep(2 ** attempt)
+
+
+production = bool(os.getenv("RENDER_SERVICE_ID")) or os.getenv("RENDER", "").lower() == "true" or os.getenv("APP_ENV", "").lower() in {"prod", "production"}
+db_url = postgres_url(DATABASE_URL, DATABASE_URL_UNPOOLED, production=production)
+is_postgres = db_url is not None
+if is_postgres:
+    if not DATABASE_URL:
+        logger.warning("Using DATABASE_URL_UNPOOLED. Configure DATABASE_URL for pooling.")
+    options = {"connect_timeout": 12}
+    if "sslmode" not in db_url.query:
+        options["sslmode"] = "require"
+    engine = create_engine(
+        db_url,
+        pool_pre_ping=True,
+        pool_recycle=300,
+        pool_size=5,
+        max_overflow=5,
+        pool_timeout=10,
+        connect_args=options,
+        hide_parameters=True,
+    )
+    event.listen(engine, "do_connect", connect_with_retry)
+    db_engine_type = "Neon.tech PostgreSQL"
+else:
     db_engine_type = "SQLite (Local Dev)"
     # Thư mục lưu file SQLite DB cục bộ
     db_dir = Path(__file__).resolve().parent.parent.parent / "data"

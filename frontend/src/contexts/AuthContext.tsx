@@ -90,106 +90,54 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [session]);
 
   const loginAsStudent = async (mssvOrUsername: string, password?: string): Promise<UserRole> => {
-    try {
-      const res = await loginApi(mssvOrUsername, password);
-      const isUserAdmin = res.user?.role === 'admin' || mssvOrUsername.toLowerCase() === 'admin';
+    const res = await loginApi(mssvOrUsername, password);
+    const isUserAdmin = res.user?.role === 'admin';
 
-      if (isUserAdmin) {
-        const newSession: UserSession = {
-          role: 'admin',
-          username: 'Quản Trị Viên Hệ Thống UTH',
-          loginTime: new Date().toISOString(),
-        };
-        localStorage.setItem('uth_user_role', 'admin');
-        localStorage.setItem('uth_session_auth', 'true');
-        localStorage.setItem('uth_session_data', JSON.stringify(newSession));
-        if (res.token) {
-          localStorage.setItem('uth_admin_jwt_token', res.token);
-          localStorage.setItem('uth_jwt_token', res.token);
-        }
-        setSession(newSession);
-        return 'admin';
-      }
-
-      // Đăng nhập Sinh viên thành công với dữ liệu thật từ máy chủ / CSDL Neon
-      const studentData = res.student || {
-        ...initialStudentProfile,
-        mssv: mssvOrUsername,
-        name: res.user?.username || mssvOrUsername,
-      };
-
+    if (isUserAdmin) {
       const newSession: UserSession = {
-        role: 'student',
-        student: studentData,
+        role: 'admin',
+        username: 'Quản Trị Viên Hệ Thống UTH',
         loginTime: new Date().toISOString(),
-        fetchedAt: Date.now(),
       };
-
-      localStorage.setItem('uth_user_role', 'student');
+      localStorage.setItem('uth_user_role', 'admin');
       localStorage.setItem('uth_session_auth', 'true');
       localStorage.setItem('uth_session_data', JSON.stringify(newSession));
       if (res.token) {
-        localStorage.setItem('uth_student_jwt_token', res.token);
+        localStorage.setItem('uth_admin_jwt_token', res.token);
         localStorage.setItem('uth_jwt_token', res.token);
       }
       setSession(newSession);
-      return 'student';
-    } catch (err: any) {
-      // Hỗ trợ nhanh cho tài khoản Admin khi nhập mật khẩu quản trị
-      if (mssvOrUsername.toLowerCase() === 'admin' && (password === 'Admin@123' || password === 'admin' || !password)) {
-        try {
-          const resQ = await quickLoginApi('admin');
-          if (resQ?.token) {
-            localStorage.setItem('uth_admin_jwt_token', resQ.token);
-            localStorage.setItem('uth_jwt_token', resQ.token);
-          }
-        } catch {
-          // ignore
-        }
-        const newSession: UserSession = {
-          role: 'admin',
-          username: 'Quản Trị Viên Hệ Thống UTH',
-          loginTime: new Date().toISOString(),
-        };
-        localStorage.setItem('uth_user_role', 'admin');
-        localStorage.setItem('uth_session_auth', 'true');
-        localStorage.setItem('uth_session_data', JSON.stringify(newSession));
-        setSession(newSession);
-        return 'admin';
-      }
-      
-      // Với tài khoản sinh viên: Ném lỗi chính xác để giao diện hiển thị cho người dùng
-      console.warn('Đăng nhập sinh viên không thành công:', err.message);
-      throw err;
+      return 'admin';
     }
+
+    // Đăng nhập Sinh viên thành công với dữ liệu thật từ máy chủ / CSDL Neon
+    const studentData = res.student || {
+      ...initialStudentProfile,
+      mssv: mssvOrUsername,
+      name: res.user?.username || mssvOrUsername,
+    };
+
+    const newSession: UserSession = {
+      role: 'student',
+      student: studentData,
+      loginTime: new Date().toISOString(),
+      fetchedAt: Date.now(),
+    };
+
+    localStorage.setItem('uth_user_role', 'student');
+    localStorage.setItem('uth_session_auth', 'true');
+    localStorage.setItem('uth_session_data', JSON.stringify(newSession));
+    if (res.token) {
+      localStorage.setItem('uth_student_jwt_token', res.token);
+      localStorage.setItem('uth_jwt_token', res.token);
+    }
+    setSession(newSession);
+    return 'student';
   };
 
   const loginAsAdmin = async (password?: string) => {
-    let token = '';
-    try {
-      const res = await loginApi('admin', password || 'Admin@123');
-      if (res?.token) token = res.token;
-    } catch (e) {
-      try {
-        const resQuick = await quickLoginApi('admin');
-        if (resQuick?.token) token = resQuick.token;
-      } catch (errQuick) {
-        console.warn('Sử dụng quyền Admin cục bộ:', errQuick);
-      }
-    }
-    const newSession: UserSession = {
-      role: 'admin',
-      username: 'Quản Trị Viên UTH Bot',
-      loginTime: new Date().toISOString(),
-    };
-    localStorage.setItem('uth_user_role', 'admin');
-    localStorage.setItem('uth_session_auth', 'true');
-    localStorage.setItem('uth_session_data', JSON.stringify(newSession));
-    if (token) {
-      localStorage.setItem('uth_admin_jwt_token', token);
-      localStorage.setItem('uth_jwt_token', token);
-    }
-    setSession(newSession);
+    const role = await loginAsStudent('admin', password || 'Admin@123');
+    if (role !== 'admin') throw new Error('Tài khoản không có quyền quản trị.');
   };
 
   const loginAsParent = async (mssv: string, birthDate: string): Promise<any> => {
@@ -234,11 +182,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const quickLoginAdmin = async () => {
-    try {
-      await quickLoginApi('admin');
-    } catch (e) {
-      // ignore
-    }
     await loginAsAdmin();
   };
 
