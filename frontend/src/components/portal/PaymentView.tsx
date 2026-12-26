@@ -107,7 +107,7 @@ export const PaymentView: React.FC<PaymentViewProps> = React.memo(({
       return;
     }
 
-    // 2. Gọi API Backend (Render / Local) để tra cứu dữ liệu thời gian thực
+    // 2. Gọi API Backend (VPS / Local) để tra cứu dữ liệu thời gian thực
     try {
       const res = await fetch(apiUrl('/api/v1/parent/tuition-lookup'), {
         method: 'POST',

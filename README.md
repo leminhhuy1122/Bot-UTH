@@ -9,15 +9,15 @@
 **Hệ sinh thái số hóa học vụ toàn diện, tích hợp Trợ lý Trí tuệ Nhân tạo Đa tác nhân (Autonomous AI Agent) hỗ trợ sinh viên 24/7 theo thời gian thực.**
 
 🌐 **Website Trực Tuyến**: [https://botuth.xyz](https://botuth.xyz) *(hoặc [https://www.botuth.xyz](https://www.botuth.xyz))*  
-🚀 **Cổng API Backend**: [https://bot-uth.onrender.com](https://bot-uth.onrender.com)  
-📑 **Swagger API Docs**: [https://bot-uth.onrender.com/docs](https://bot-uth.onrender.com/docs)  
+🚀 **Cổng API Backend**: [https://api.botuth.xyz](https://api.botuth.xyz)
+📑 **Swagger API Docs**: [https://api.botuth.xyz/docs](https://api.botuth.xyz/docs)
 🔗 **Tên miền dự phòng (Vercel)**: [https://bot-uth.vercel.app](https://bot-uth.vercel.app)
 
 ---
 
 [![Production Status](https://img.shields.io/badge/System-Online%20%7C%20Live-008272?style=for-the-badge&logo=statuspage&logoColor=white)](https://botuth.xyz)
 [![Vercel Deployment](https://img.shields.io/badge/Frontend-Vercel-black?style=for-the-badge&logo=vercel&logoColor=white)](https://botuth.xyz)
-[![Render Cloud](https://img.shields.io/badge/Backend-Render%20Cloud-46E3B7?style=for-the-badge&logo=render&logoColor=black)](https://bot-uth.onrender.com)
+[![VPS Ubuntu](https://img.shields.io/badge/Backend-Ubuntu-46E3B7?style=for-the-badge&logo=render&logoColor=black)](https://api.botuth.xyz)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![React 19](https://img.shields.io/badge/Frontend-React%2019-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/Language-TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
@@ -63,9 +63,9 @@ Hệ thống đã được đóng gói và triển khai hoàn chỉnh trên hạ
 | 🌐 **Trang chủ Cổng Sinh Viên UTH** | [**https://botuth.xyz**](https://botuth.xyz) | Vercel Edge Network | Tên miền chính thức, có chứng chỉ SSL/TLS |
 | 🌐 **Tên miền phụ (Subdomain)** | [**https://www.botuth.xyz**](https://www.botuth.xyz) | Vercel Edge Network | Tự động chuyển hướng đồng bộ 308 |
 | 🛡️ **Tên miền Vercel dự phòng** | [https://bot-uth.vercel.app](https://bot-uth.vercel.app) | Vercel Platform | Backup khi cần kiểm tra DNS |
-| ⚡ **Máy chủ API Backend** | [https://bot-uth.onrender.com](https://bot-uth.onrender.com) | Render Web Service | FastAPI Python 3.11, Auto CORS Protected |
-| 📚 **Tài liệu API tương tác (Swagger)** | [https://bot-uth.onrender.com/docs](https://bot-uth.onrender.com/docs) | OpenAPI 3.0 | Kiểm thử trực tiếp hơn 35+ API Endpoints |
-| 🩺 **Kiểm tra trạng thái máy chủ** | [https://bot-uth.onrender.com/api/health](https://bot-uth.onrender.com/api/health) | Health Check Endpoint | Giám sát kết nối CSDL và dịch vụ AI |
+| ⚡ **Máy chủ API Backend** | [https://api.botuth.xyz](https://api.botuth.xyz) | VPS Ubuntu | FastAPI Python 3.11, Auto CORS Protected |
+| 📚 **Tài liệu API tương tác (Swagger)** | [https://api.botuth.xyz/docs](https://api.botuth.xyz/docs) | OpenAPI 3.0 | Kiểm thử trực tiếp hơn 35+ API Endpoints |
+| 🩺 **Kiểm tra trạng thái máy chủ** | [https://api.botuth.xyz/api/health](https://api.botuth.xyz/api/health) | Health Check Endpoint | Giám sát kết nối CSDL và dịch vụ AI |
 
 ---
 
@@ -249,7 +249,7 @@ Hệ thống đã tích hợp sẵn các tài khoản mẫu với dữ liệu h�
 ┌────────────────────────────────────────▼────────────────────────────────────────┐
 │                        TẦNG DỊCH VỤ BACKEND (FASTAPI PYTHON)                    │
 │   Công nghệ: FastAPI + Python 3.11 + Pydantic v2 + SQLAlchemy                   │
-│   Host tại: Render Cloud Web Service (https://bot-uth.onrender.com)             │
+│   Host tại: VPS Ubuntu (https://api.botuth.xyz)             │
 │                                                                                 │
 │   [1. Lá Chắn An Ninh & Kiểm Soát Truy Cập]                                     │
 │   ├── CORS Middleware (Bảo vệ truy cập cho botuth.xyz và vercel.app)            │
@@ -313,7 +313,7 @@ cổng-sinh-viên-&-trợ-lý-ảo-uth/
 │   └── vite.config.ts             # Cấu hình Vite, Server Proxy & Code Splitting
 │
 ├── docs/                          # 📚 TÀI LIỆU KỸ THUẬT & CẨM NANG HỌC VỤ UTH
-├── render.yaml                    # Bản thiết kế cấu hình triển khai tự động trên Render
+├── deploy/ubuntu/                 # Hướng dẫn và cấu hình VPS
 ├── chay_he_thong.bat              # File kích hoạt đồng thời cả 2 hệ thống bằng 1 click
 ├── chay_backend.bat               # File chạy riêng Backend FastAPI
 ├── chay_frontend.bat              # File chạy riêng Frontend React
@@ -408,3 +408,5 @@ Sau khi khởi chạy thành công, truy cập giao diện tại: **`http://loca
 Bản quyền © 2026 UTH. Bảo lưu mọi quyền.
 
 </div>
+
+[Hướng dẫn vận hành VPS và rollback](deploy/ubuntu/README.md)
