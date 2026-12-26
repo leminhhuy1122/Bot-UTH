@@ -1176,6 +1176,14 @@ def main():
             "Luật" in decide("Tuần sau mình học gì?", [], "student", current, []).text,
             "week selection",
         )
+        sample = dict(current, schedule=current["schedule"][:2])
+        preview = decide("Kiểm tra lịch học tuần sau cho tôi", [], "student", sample, []).text
+        check(all(x in preview for x in ("28/12/2026", "03/01/2027", "tham khảo", "07:00 - 09:00", "Thứ 3")) and "Toán" not in preview, "unconfirmed next week")
+        check("tham khảo" not in decide("Tuần sau mình học gì?", [], "student", current, []).text, "confirmed week wins")
+        follow = decide("Còn thứ 3 thì sao?", [{"role": "user", "text": "Kiểm tra lịch học tuần sau cho tôi"}], "student", sample, []).text
+        check("28/12/2026" in follow and "Thứ 3" in follow and "Thứ 2" not in follow, "follow up in same week")
+        conflict = decide("Thứ 2 tuần sau lúc 8h có trùng lịch không?", [], "student", sample, []).text
+        check("chưa có lịch xác nhận" in conflict and "trùng lịch" not in conflict and "Thứ 3" not in conflict, "no inferred conflicts")
         for question, before, expected, excluded in [
             (
                 "Vậy lúc 9h30?",

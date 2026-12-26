@@ -56,7 +56,21 @@ def week_rows(rows, today, q):
     if target in weeks:
         return weeks[target], ""
     if relative or len(weeks) > 1:
-        return [], f"Mình chưa có lịch tuần bắt đầu ngày {target:%d/%m/%Y}."
+        end = target + timedelta(days=6)
+        span = f"{target:%d/%m/%Y} – {end:%d/%m/%Y}"
+        note = f"Cổng chưa có lịch xác nhận cho tuần **{span}**."
+        # A single demo week is shown by weekday in the portal. Never pass it
+        # to availability calculations as a confirmed future or historical week.
+        if relative and relative[1] != "truoc" and len(weeks) == 1:
+            source, sample = next(iter(weeks.items()))
+            if source < target and all(r.get("day") in LABEL and _bounds(r) for r in sample):
+                days = weekdays(q)
+                selected = [r for r in sample if not days or r["day"] in days]
+                if selected:
+                    note += f"\n\n**Khung giờ tham khảo** từ tuần {source:%d/%m} – {source + timedelta(days=6):%d/%m/%Y}:"
+                    for r in sorted(selected, key=lambda x: (x["date"], _bounds(x))):
+                        note += f"\n- **{LABEL[r['day']]}** · {r['time']}"
+        return [], note + "\n\nBạn kiểm tra lại mục **Thời khóa biểu** trước khi sắp xếp lịch cá nhân nhé."
     if weeks:
         week = next(iter(weeks))
         return (
@@ -286,8 +300,15 @@ def weekly_answer(q, previous, student, parent, today, session, *, recent=()):
         clocks, week, clock_text = [], q, q
     else:
         clocks, days, week, clock_text = _time_scope(q, days, recent)
+    short_week = prior and re.fullmatch(r"(?:con |the |vay )?tuan (?:sau|toi|truoc|nay)(?: thi sao)?", q)
+    prior_week = re.search(r"\btuan (sau|toi|truoc)\b", previous) if prior else None
+    follow_day = days and prior_week and not weekly and re.fullmatch(
+        r"(?:(?:con|the|vay) )*(?:" + DAY + r"|chu nhat|cn)(?: thi sao)?", q.strip()
+    )
+    if follow_day:
+        week = prior_week[0]
     overview = (
-        weekly and (school or re.search(r"\b(?:hoc|mon|tiet|lop|lich)\b", q))
+        weekly and (short_week or school or re.search(r"\b(?:hoc|mon|tiet|lop|lich)\b", q))
     ) or re.search(
         r"\b(?:minh|em|toi|tui|chau|con) (?:co |phai )?hoc (?:nhung |cac )?(?:gi|mon (?:hoc )?(?:gi|nao))\b",
         q,
@@ -298,6 +319,7 @@ def weekly_answer(q, previous, student, parent, today, session, *, recent=()):
     )
     if not (
         count_sessions
+        or follow_day
         or comparison
         or attendance
         or slot
@@ -325,7 +347,7 @@ def weekly_answer(q, previous, student, parent, today, session, *, recent=()):
         return (
             "Mình chưa thấy thời khóa biểu trong hồ sơ nên chưa thể xác nhận lịch học."
         )
-    rows, note = week_rows(student["schedule"], today, week)
+    rows, note = week_rows(student["schedule"], today, week + " " + q)
     if not rows:
         return note
     if any(r.get("day") not in LABEL for r in rows):
@@ -416,8 +438,8 @@ def weekly_answer(q, previous, student, parent, today, session, *, recent=()):
         if note
         else (
             "Tuần sau"
-            if re.search("tuan sau|tuan toi", q)
-            else ("Tuần trước" if "tuan truoc" in q else "Tuần này")
+            if re.search("tuan sau|tuan toi", week)
+            else ("Tuần trước" if "tuan truoc" in week else "Tuần này")
         )
     )
     intro = (
