@@ -1,0 +1,33 @@
+[Unit]
+Description=Bot UTH FastAPI
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+User=botuth
+Group=botuth
+WorkingDirectory=/var/www/botuth/backend
+EnvironmentFile=/var/www/botuth/config/backend.env
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ExecStart=/var/www/botuth/backend/.venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 3102 --proxy-headers --forwarded-allow-ips=127.0.0.1 --no-access-log --timeout-graceful-shutdown 20
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+MemoryMax=600M
+CPUQuota=65%
+TasksMax=96
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+InaccessiblePaths=-/var/www/khokey -/var/lib/khokey-deploy /var/lib/botuth-deploy
+ReadWritePaths=/var/www/botuth/data /var/www/botuth/logs
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=80
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

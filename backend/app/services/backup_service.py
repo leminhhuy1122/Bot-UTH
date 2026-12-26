@@ -32,7 +32,7 @@ from backend.app.models.chat import Conversation, Message
 from backend.app.services.audit_logger import record_audit
 
 # Đường dẫn thư mục lưu trữ Backup an toàn
-BACKUP_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "backups"
+BACKUP_DIR = Path(os.environ.get("BOTUTH_BACKUP_DIR", Path(__file__).resolve().parent.parent.parent / "data" / "backups"))
 BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 
 MANIFEST_FILE = BACKUP_DIR / "backup_manifest.json"
@@ -774,4 +774,4 @@ class ScheduledBackupWorker:
                 db.close()
 
 # Khởi tạo singleton worker
-scheduled_backup_worker = ScheduledBackupWorker()
+scheduled_backup_worker = ScheduledBackupWorker() if os.getenv("BOTUTH_SCHEDULER", "1") == "1" else None

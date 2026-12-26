@@ -31,7 +31,14 @@ async def lifespan(app: FastAPI):
             # Confirm connectivity before migrations and data initialization.
             with engine.connect() as connection:
                 connection.execute(text("SELECT 1"))
-        init_database()
+        if os.getenv("APP_ENV") == "production":
+            if not is_postgres or not os.getenv("JWT_SECRET_KEY", "").strip():
+                raise RuntimeError("Production requires PostgreSQL and JWT_SECRET_KEY")
+            with engine.connect() as connection:
+                connection.execute(text("SELECT id FROM users LIMIT 1"))
+                connection.execute(text("SELECT mssv FROM student_profiles LIMIT 1"))
+        else:
+            init_database()
         yield
     finally:
         engine.dispose()
@@ -47,7 +54,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$|^https://.*\.vercel\.app$|^https://(.*\.)?botuth\.xyz$",
+    allow_origin_regex=None if os.getenv("APP_ENV") == "production" else r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$|^https://.*\.vercel\.app$|^https://(.*\.)?botuth\.xyz$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

@@ -43,7 +43,7 @@ DEFAULT_CORS_ORIGINS = [
 CORS_ORIGINS_RAW = os.getenv("CORS_ORIGINS", "").strip()
 if CORS_ORIGINS_RAW and CORS_ORIGINS_RAW != "*":
     CORS_ORIGINS = [origin.strip() for origin in CORS_ORIGINS_RAW.split(",") if origin.strip() and origin.strip() != "*"]
-    for d in DEFAULT_CORS_ORIGINS:
+    for d in ([] if os.getenv("APP_ENV") == "production" else DEFAULT_CORS_ORIGINS):
         if d not in CORS_ORIGINS:
             CORS_ORIGINS.append(d)
 else:

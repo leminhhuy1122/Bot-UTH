@@ -1,0 +1,17 @@
+[Unit]
+Description=Bot UTH release from GitHub main
+After=network-online.target caddy.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/botuth-deploy
+TimeoutStartSec=12min
+TimeoutStopSec=90
+Nice=12
+CPUQuota=40%
+MemoryMax=500M
+TasksMax=96
+PrivateTmp=true
+ProtectHome=true
+InaccessiblePaths=-/var/www/khokey -/var/lib/khokey-deploy
