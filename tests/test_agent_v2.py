@@ -42,8 +42,16 @@ def main():
     with patch.object(agent.ai, "is_ai_available",return_value=True), patch.object(
         agent.ai, "generate_response", AsyncMock()) as llm:
         llm.return_value = '{"mode":"capabilities","tools":["GRADES","SCHEDULE","OPEN"]}'
+        def report_model(*args, **kwargs):
+            agent.ai.last_model.set("demo-model")
+            return llm.return_value
+        llm.side_effect = report_model
         text,meta = ask("Bạn có thể giúp gì cho mình?",stream=True)
         assert "UTH Assistant" in text and llm.await_count == 1
+        assert meta["engine"] == "UTH Agent / demo-model"
+        import asyncio
+        llm.return_value = "Lực đẩy bằng trọng lượng tàu."
+        assert llm.return_value == asyncio.run(agent.check_explanation("Lực đẩy lớn hơn trọng lượng tàu", ["Vì sao tàu nổi?"], "guest"))
         llm.return_value = '{"mode":"records","tools":["SCHEDULE"]}'
         assert "B1.105" in ask("Mình học thứ 5 ở phòng nào, thầy nào dạy vậy?")[0]
         llm.return_value = '{"mode":"records","tools":["ASSIGNMENTS"]}'
