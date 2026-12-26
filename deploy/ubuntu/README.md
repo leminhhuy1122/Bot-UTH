@@ -59,3 +59,15 @@ Rollback thành công đặt paused. Sửa trên main trước khi chạy lại.
 Giữ BOTUTH_SCHEDULER=0 khi chuyển đổi. Chỉ đặt 1 và restart botuth khi đã xác minh không còn worker cũ, đã kiểm tra giờ UTC, dung lượng, retention và cấu hình backup. Thư mục data/backups không nằm trong release. Các bản sao trên máy chủ cũ không tự di chuyển.
 
 Trước migration, tạo điểm khôi phục trên Neon hoặc dùng pg_dump -Fc với thông tin kết nối trực tiếp qua cấu hình libpq bảo mật. Lưu riêng bản sao được mã hóa của dump, data/ và config/ ngoài VPS. Kiểm tra pg_restore trên nhánh Neon thử nghiệm, đối chiếu số liệu và đăng nhập. Chỉ chuyển kết nối sau khi được duyệt và đã dừng ghi. Dùng migration tương thích cả bản đang chạy lẫn bản rollback. Không có bước tự động phục hồi DB. Nếu lỗi frontend, có thể phục hồi bản Vercel tương thích với VPS, kiểm tra lại cả hai URL health.
+
+## Đổi nhà cung cấp AI
+
+Cài bằng quyền root từ bản đã kiểm tra với `install -m 700 deploy/ubuntu/botuth-ai /usr/local/sbin/botuth-ai`.
+Chạy `sudo botuth-ai` trong SSH tương tác. Chọn 1 để nhập key FableAI và model,
+2 để sắp xếp lại danh sách nhà cung cấp, ví dụ `fable,openai,gemini`.
+Danh sách chỉ gồm các nhà cung cấp được phép dùng. Hệ thống bỏ qua nhà cung cấp thiếu key.
+Để ngừng gửi yêu cầu sang FableAI, chọn 2 và nhập `openai,gemini`.
+
+Khi nhập key, công cụ gọi thử một yêu cầu ngắn có thể tính phí tới https://api.fableaiapi.com/v1/messages.
+Sau khi xác minh, công cụ lưu vào backend.env riêng của VPS (root, 0600), khởi động lại botuth
+và khôi phục cấu hình cũ nếu kiểm tra sức khỏe thất bại. Không nhập key vào chat hoặc trang demo.

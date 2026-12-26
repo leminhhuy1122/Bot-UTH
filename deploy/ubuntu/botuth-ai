@@ -1,0 +1,120 @@
+#!/usr/bin/python3
+"""Root-only interactive setup. Never pass credentials on the command line."""
+import fcntl
+import getpass
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import urllib.error
+import warnings
+
+ENV = Path("/var/www/botuth/config/backend.env")
+BASE = "https://api.fableaiapi.com"
+DEFAULT = "claude-sonnet-5-6"
+PROVIDERS = ("fable", "openai", "gemini", "groq")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def verify(key, model):
+    payload = {"model": model, "max_tokens": 32,
+               "messages": [{"role": "user", "content": "Reply only OK"}]}
+    req = urllib.request.Request(BASE + "/v1/messages", json.dumps(payload).encode(),
+        {"Authorization": "Bearer " + key, "anthropic-version": "2023-06-01",
+         "Content-Type": "application/json"})
+    try:
+        with urllib.request.build_opener(NoRedirect).open(req, timeout=15) as response:
+            blocks = json.load(response)["content"]
+            if not any(b.get("type") == "text" and b.get("text") for b in blocks):
+                raise ValueError()
+    except urllib.error.HTTPError as e:
+        sys.exit(f"FableAI HTTP {e.code}. Kiểm tra key, model và số dư. Chưa lưu.")
+    except Exception:
+        sys.exit("Không xác minh được phản hồi FableAI. Chưa lưu.")
+
+
+def save(data):
+    with tempfile.NamedTemporaryFile(dir=ENV.parent, delete=False) as tmp:
+        tmp.write(data)
+        tmp.flush()
+        os.fsync(tmp.fileno())
+    os.replace(tmp.name, ENV)
+
+
+def restart():
+    if subprocess.call(["systemctl", "restart", "botuth.service"]):
+        return False
+    for _ in range(30):
+        time.sleep(1)
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:3102/api/health", timeout=2) as r:
+                if r.status == 200 and json.load(r).get("status") == "healthy":
+                    return True
+        except (OSError, ValueError):
+            pass
+    return False
+
+
+def main():
+    if os.getuid() or not sys.stdin.isatty():
+        sys.exit("Dùng SSH tương tác với quyền root.")
+    warnings.simplefilter("error", getpass.GetPassWarning)
+    lock = open("/run/botuth-ai.lock", "a")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    old = ENV.read_bytes()
+    lines = old.decode().splitlines()
+    values = {k: v.strip().strip("'\"") for k, _, v in
+              (s.partition("=") for s in lines if "=" in s and not s.startswith("#"))}
+    order = values.get("AI_PROVIDER_PRIORITY") or ",".join(PROVIDERS)
+    model = values.get("ANTHROPIC_MODEL") or DEFAULT
+    print("Thứ tự hiện tại:", order)
+    configured = values.get("ANTHROPIC_BASE_URL") == BASE and values.get("ANTHROPIC_AUTH_TOKEN")
+    print("FableAI:", model if configured else "chưa có key")
+    choice = input("1. Nhập/đổi key hoặc model FableAI   2. Đổi thứ tự   Enter để thoát: ").strip()
+    changes = {}
+    if choice == "1":
+        model = input(f"Model ID [{model}]: ").strip() or model
+        if not re.fullmatch(r"[a-zA-Z0-9._-]{2,80}", model):
+            sys.exit("Model ID không hợp lệ.")
+        key = getpass.getpass("Dán key FableAI (ẩn, Enter giữ key FableAI đã lưu): ").strip() or configured
+        if not key or not re.fullmatch(r"sk-ant-fai-[A-Za-z0-9._-]{10,250}", key):
+            sys.exit("Key FableAI không hợp lệ. Chưa lưu.")
+        verify(key, model)
+        changes.update(ANTHROPIC_AUTH_TOKEN=key, ANTHROPIC_MODEL=model, ANTHROPIC_BASE_URL=BASE)
+        order = ",".join(dict.fromkeys(["fable"] + order.split(",")))
+    elif choice != "2":
+        return
+    print("Các lựa chọn: fable,openai,gemini,groq. Chỉ gọi các nhà cung cấp trong danh sách có key.")
+    order = (input(f"Thứ tự [{order}]: ").strip() or order).lower().replace(" ", "")
+    names = order.split(",")
+    if not set(names) <= set(PROVIDERS) or len(set(names)) != len(names):
+        sys.exit("Thứ tự không hợp lệ. Chưa lưu.")
+    if not any((configured or changes) if n == "fable" else values.get(n.upper()+"_API_KEY") for n in names):
+        sys.exit("Danh sách chưa có key nào. Chưa lưu.")
+    changes["AI_PROVIDER_PRIORITY"] = order
+    updated = [s for s in lines if s.partition("=")[0].strip() not in changes]
+    updated.extend(f"{k}='{v}'" for k, v in changes.items())
+    if ENV.read_bytes() != old:
+        sys.exit("Cấu hình vừa thay đổi. Hãy chạy lại.")
+    save(("\n".join(updated) + "\n").encode())
+    try:
+        if restart():
+            print("Đã lưu. Backend OK. Thứ tự:", order)
+            return
+    except KeyboardInterrupt:
+        pass
+    save(old)
+    sys.exit("Đã khôi phục cấu hình cũ. Backend OK." if restart() else "Đã khôi phục file, cần kiểm tra dịch vụ.")
+
+
+if __name__ == "__main__":
+    main()

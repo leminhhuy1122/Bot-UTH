@@ -33,7 +33,7 @@ def isolated_run():
             DATABASE_URL="sqlite://",
             PYTHONPATH=folder,
             PYTHON_DOTENV_DISABLED="1",
-            GEMINI_API_KEY="",
+            ANTHROPIC_AUTH_TOKEN="", GEMINI_API_KEY="",
             GROQ_API_KEY="",
             OPENAI_API_KEY="",
             JWT_SECRET_KEY=secrets.token_hex(32),

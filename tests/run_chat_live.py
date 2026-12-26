@@ -67,7 +67,7 @@ def launch(mode):
             APP_ENV="test",
             JWT_SECRET_KEY=secrets.token_hex(32),
             OPENAI_API_KEY="",
-            GEMINI_API_KEY="",
+            ANTHROPIC_AUTH_TOKEN="", GEMINI_API_KEY="",
             GROQ_API_KEY="",
             VITE_API_BASE_URL="",
             UTH_QA_DIR=folder,

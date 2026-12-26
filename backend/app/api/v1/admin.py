@@ -36,7 +36,7 @@ from backend.app.services.nlp_engine import (
     find_fast_instant_answer
 )
 from backend.app.services.training_data import UTH_TRAINING_CORPUS
-from backend.app.services.gemini_ai import is_gemini_available, CANDIDATE_MODELS, generate_response
+from backend.app.services.gemini_ai import is_gemini_available, last_model, generate_response
 import re
 from backend.app.db.seed_20_students import generate_courses_grades, generate_weekly_schedule
 from backend.app.db.seed_student_assignments import parse_or_generate_assignments
@@ -1228,11 +1228,11 @@ async def train_knowledge(db: Session = Depends(get_db)):
             test_reply = await generate_response(
                 prompt="Xin chào, kiểm tra kết nối AI UTH",
                 system_instruction="Trả lời ngắn gọn xác nhận kết nối thành công.",
-                max_tokens=20
+                max_tokens=20, use_cache=False
             )
             if test_reply:
                 gemini_status = "online"
-                gemini_model = CANDIDATE_MODELS[0]
+                gemini_model = last_model.get()
             else:
                 gemini_status = "degraded"
         except Exception as e:

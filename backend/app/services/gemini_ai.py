@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 UTH AI Multi-Provider Gateway & Token Optimization Engine
-Tích hợp: OpenAI (GPT-4o-mini), Google Gemini và Python NLP Fallback.
+Tích hợp: FableAI, OpenAI, Groq, Google Gemini và Python NLP Fallback.
 Cơ chế bảo vệ:
 1. Token Optimization Engine (Cắt ngắn context, giới hạn max_tokens, nén prompt).
 2. Circuit Breaker (Ngắt mạch tự động khi lỗi/429 Quota Exceeded, chống spam token hàng loạt).
@@ -11,7 +11,7 @@ Cơ chế bảo vệ:
 
 import os
 import time
-import json
+from contextvars import ContextVar
 import hashlib
 import logging
 import asyncio
@@ -74,7 +74,7 @@ class CircuitBreaker:
 
     def record_success(self):
         if self.state in ["HALF_OPEN", "OPEN"] or self.failure_count > 0:
-            logger.info("[CircuitBreaker] OpenAI hoạt động bình thường trở lại. Đặt lại mạch về CLOSED.")
+            logger.info("[CircuitBreaker] Provider hoạt động bình thường trở lại. Đặt lại mạch về CLOSED.")
         self.failure_count = 0
         self.state = "CLOSED"
 
@@ -84,11 +84,11 @@ class CircuitBreaker:
         if is_quota_exceeded or self.failure_count >= self.failure_threshold:
             self.state = "OPEN"
             logger.warning(
-                f"[CircuitBreaker] CẢNH BÁO: Phát hiện lỗi OpenAI (Quota/Lỗi liên tiếp {self.failure_count}). "
-                f"Tự động NGẮT MẠCH trong {self.recovery_time}s để bảo vệ token! Chuyển sang Gemini/Fallback."
+                f"[CircuitBreaker] CẢNH BÁO: Phát hiện lỗi provider (Quota/Lỗi liên tiếp {self.failure_count}). "
+                f"Tự động NGẮT MẠCH trong {self.recovery_time}s để bảo vệ token! Chuyển sang dự phòng."
             )
 
-openai_circuit_breaker = CircuitBreaker(failure_threshold=3, recovery_time_seconds=60.0)
+
 
 # ==============================================================================
 # 2. ZERO-TOKEN RESPONSE CACHE (TIẾT KIỆM 100% TOKEN CHO CÂU HỎI LẶP LẠI)
@@ -127,7 +127,7 @@ def set_cached_response(prompt: str, reply: str, role: str = "student", cache_sc
 def _optimize_history(history: Optional[List[Dict[str, str]]]) -> List[Dict[str, str]]:
     """
     Tối ưu hóa token lịch sử hội thoại cho trò chuyện dài:
-    - Giữ tối đa 6 tin nhắn sạch gần nhất (3 cặp hỏi-đáp).
+    - Giữ tối đa 12 tin nhắn sạch gần nhất (6 cặp hỏi-đáp).
     - Cắt ngắn từng tin nhắn cũ tối đa 350 ký tự.
     - Loại bỏ tin nhắn lỗi mạng, tin nhắn bị chặn bảo mật hoặc tin nhắn rỗng.
     """
@@ -186,217 +186,118 @@ def _build_openai_payload(
         "stream": stream
     }
 
-def is_ai_available() -> bool:
-    """Kiểm tra có bất kỳ mô hình AI nào sẵn sàng hoạt động không."""
-    return bool(OPENAI_API_KEY) or (_gemini_client is not None and bool(GEMINI_API_KEY)) or bool(GROQ_API_KEY)
+FABLE_URL = "https://api.fableaiapi.com"
+FABLE_MODEL = os.getenv("ANTHROPIC_MODEL", "").strip() or "claude-sonnet-5-6"
+# Do not forward credentials from unrelated Anthropic configurations.
+FABLE_TOKEN = (os.getenv("ANTHROPIC_AUTH_TOKEN", "").strip()
+               if os.getenv("ANTHROPIC_BASE_URL", "").strip().rstrip("/") == FABLE_URL else "")
+DEFAULT_ORDER = ("fable", "openai", "gemini", "groq")
+breakers = {name: CircuitBreaker() for name in DEFAULT_ORDER}
+last_model = ContextVar("last_model", default="none")
 
-# ==============================================================================
-# 4. HÀM GỌI ĐỒNG BỘ GENERATE_RESPONSE (MULTI-PROVIDER AUTO-ROUTING)
-# ==============================================================================
+
+def provider_order():
+    order = [item.strip() for item in os.getenv("AI_PROVIDER_PRIORITY", "").lower().split(",")]
+    names = list(dict.fromkeys(name for name in order if name in DEFAULT_ORDER))
+    enabled = {"fable": FABLE_TOKEN, "openai": OPENAI_API_KEY,
+               "gemini": _gemini_client is not None and GEMINI_API_KEY, "groq": GROQ_API_KEY}
+    return [name for name in (names or DEFAULT_ORDER) if enabled[name]]
+
+
+def is_ai_available() -> bool:
+    return bool(provider_order())
+
+
+async def _request(provider, model, prompt, system, history, temperature, limit):
+    if provider == "gemini":
+        contents = [("Người dùng: " if h["role"] == "user" else "UTH Assistant: ") + h["content"]
+                    for h in _optimize_history(history)]
+        contents.append("Người dùng: " + prompt.strip())
+        result = await asyncio.to_thread(
+            _gemini_client.models.generate_content, model=model, contents=contents,
+            config={"system_instruction": system, "temperature": temperature, "max_output_tokens": limit})
+        return (result.text or "").strip()
+
+    if provider == "fable":
+        url = FABLE_URL + "/v1/messages"
+        headers = {"Authorization": "Bearer " + FABLE_TOKEN, "anthropic-version": "2023-06-01"}
+        messages = _optimize_history(history)
+        while messages and messages[0]["role"] != "user":
+            messages.pop(0)
+        messages.append({"role": "user", "content": prompt.strip()})
+        body = {"model": model, "messages": messages, "max_tokens": limit}
+        if system.strip():
+            body["system"] = system.strip()
+    else:
+        url, key = (("https://api.openai.com/v1/chat/completions", OPENAI_API_KEY)
+                    if provider == "openai" else ("https://api.groq.com/openai/v1/chat/completions", GROQ_API_KEY))
+        headers = {"Authorization": "Bearer " + key}
+        body = _build_openai_payload(prompt, system, history, False, limit, temperature)
+        body["model"] = model
+
+    async with httpx.AsyncClient(timeout=6, follow_redirects=False) as client:
+        response = await client.post(url, json=body, headers=headers)
+        response.raise_for_status()
+        data = response.json()
+    if provider == "fable":
+        return "\n".join(block["text"] for block in data["content"] if block.get("type") == "text").strip()
+    return data["choices"][0]["message"]["content"].strip()
+
+
 async def generate_response(
-    prompt: str,
-    system_instruction: str = "",
-    history: Optional[List[Dict[str, str]]] = None,
-    temperature: float = 0.3,
-    max_tokens: int = 220,
-    role: str = "student",
-    cache_scope: str = "general",
-    use_cache: bool = True
+    prompt: str, system_instruction: str = "", history: Optional[List[Dict[str, str]]] = None,
+    temperature: float = 0.3, max_tokens: int = 220, role: str = "student",
+    cache_scope: str = "general", use_cache: bool = True
 ) -> Optional[str]:
-    """
-    Sinh câu trả lời với thứ tự ưu tiên thông minh:
-    1. Kiểm tra RAM Cache (0 Token, bỏ qua khi câu hỏi phụ thuộc ngữ cảnh follow-up).
-    2. Gọi OpenAI GPT-4o-mini (Nếu có key và Circuit CLOSED).
-    3. Tự động chuyển Google Gemini (Nếu OpenAI lỗi hoặc hết quota).
-    4. Dự phòng Groq hoặc trả về None để Fallback nội bộ.
-    """
-    # 1. Kiểm tra Zero-Token Cache trước tiên (chỉ áp dụng cho câu hỏi độc lập)
+    last_model.set("none")
+    use_cache = use_cache and not history
     if use_cache:
         cached = get_cached_response(prompt, role, cache_scope)
         if cached:
             return cached
 
-    # 2. Ưu tiên 1: OpenAI GPT-4o-mini
-    if OPENAI_API_KEY and openai_circuit_breaker.can_execute():
-        try:
-            payload = _build_openai_payload(prompt, system_instruction, history, stream=False, max_tokens=max_tokens, temperature=temperature)
-            headers = {
-                "Authorization": f"Bearer {OPENAI_API_KEY}",
-                "Content-Type": "application/json"
-            }
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                resp = await client.post("https://api.openai.com/v1/chat/completions", headers=headers, json=payload)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    choices = data.get("choices", [])
-                    if choices and "message" in choices[0]:
-                        reply = choices[0]["message"].get("content", "").strip()
-                        if reply:
-                            openai_circuit_breaker.record_success()
-                            if use_cache:
-                                set_cached_response(prompt, reply, role, cache_scope)
-                            logger.info(f"[OpenAI GPT-4o-mini] Phản hồi thành công (Tokens: {data.get('usage', {}).get('total_tokens')})")
-                            return reply
-                elif resp.status_code == 429:
-                    logger.warning("[OpenAI] Lỗi 429 Rate Limit / Quota Exceeded. Kích hoạt Circuit Breaker.")
-                    openai_circuit_breaker.record_failure(is_quota_exceeded=True)
-                else:
-                    logger.warning(f"[OpenAI] Lỗi HTTP {resp.status_code}: {resp.text[:150]}")
-                    openai_circuit_breaker.record_failure()
-        except Exception as e:
-            logger.warning(f"[OpenAI] Ngoại lệ khi gọi API: {e}")
-            openai_circuit_breaker.record_failure()
-
-    # 3. Ưu tiên 2: Google Gemini (Dự phòng thông minh)
-    if _gemini_client is not None and GEMINI_API_KEY:
-        loop = asyncio.get_event_loop()
-        # Chuẩn bị contents gọn gàng
-        contents = []
-        for h in _optimize_history(history):
-            prefix = "Người dùng: " if h["role"] == "user" else "UTH Assistant: "
-            contents.append(f"{prefix}{h['content']}")
-        contents.append(f"Người dùng: {prompt.strip()}")
-
-        for model_name in CANDIDATE_GEMINI_MODELS:
+    models = {"fable": [FABLE_MODEL], "openai": [OPENAI_MODEL],
+              "groq": [GROQ_MODEL], "gemini": list(dict.fromkeys(CANDIDATE_GEMINI_MODELS))}
+    order = provider_order()
+    for i, provider in enumerate(order):
+        breaker = breakers[provider]
+        if not breaker.can_execute():
+            continue
+        for model in models[provider]:
             try:
-                def _call_gemini():
-                    return _gemini_client.models.generate_content(
-                        model=model_name,
-                        contents=contents,
-                        config={
-                            'system_instruction': system_instruction,
-                            'temperature': temperature,
-                            'max_output_tokens': max_tokens,
-                        }
-                    )
-                resp = await asyncio.wait_for(loop.run_in_executor(None, _call_gemini), timeout=7.0)
-                if resp and resp.text:
-                    reply = resp.text.strip()
-                    if use_cache:
-                        set_cached_response(prompt, reply, role, cache_scope)
-                    logger.info(f"[Google Gemini ({model_name})] Phản hồi thành công dự phòng")
-                    return reply
-            except Exception as e:
-                logger.warning(f"[Gemini] Mô hình {model_name} thất bại: {e}. Thử mô hình tiếp theo...")
-                continue
-
+                timeout = 4 if i + 1 < len(order) else 6
+                reply = await asyncio.wait_for(
+                    _request(provider, model, prompt, system_instruction, history, temperature, max_tokens),
+                    timeout=timeout)
+                if not reply:
+                    raise ValueError("empty completion")
+            except Exception as exc:
+                status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+                logger.warning("AI %s failed: %s", provider, status or type(exc).__name__)
+                if (status == 404 or type(exc).__name__ == "ClientError" and getattr(exc,"code",0) == 404) and model != models[provider][-1]:
+                    continue
+                breaker.record_failure(is_quota_exceeded=status in (401, 402, 403, 429))
+                break
+            breaker.record_success()
+            last_model.set(model)
+            logger.info("AI response: %s / %s", provider, model)
+            if use_cache:
+                set_cached_response(prompt, reply, role, cache_scope)
+            return reply
     return None
 
-# ==============================================================================
-# 5. HÀM STREAMING PHẢN HỒI THỜI GIAN THỰC (STREAMING GENERATOR)
-# ==============================================================================
+
 async def generate_stream_response(
-    prompt: str,
-    system_instruction: str = "",
-    history: Optional[List[Dict[str, str]]] = None,
-    temperature: float = 0.3,
-    max_tokens: int = 220,
-    role: str = "student",
-    cache_scope: str = "general",
-    use_cache: bool = True
+    prompt: str, system_instruction: str = "", history: Optional[List[Dict[str, str]]] = None,
+    temperature: float = 0.3, max_tokens: int = 220, role: str = "student",
+    cache_scope: str = "general", use_cache: bool = True
 ) -> AsyncGenerator[str, None]:
-    """
-    Sinh câu trả lời dạng Streaming Server-Sent Events (SSE) thời gian thực.
-    Tự động fallback mượt mà nếu có lỗi.
-    """
-    # 1. Kiểm tra Cache trước (chỉ cho câu hỏi độc lập)
-    if use_cache:
-        cached = get_cached_response(prompt, role, cache_scope)
-        if cached:
-            words = cached.split(" ")
-            for i, word in enumerate(words):
-                chunk = word + (" " if i < len(words) - 1 else "")
-                yield chunk
-                await asyncio.sleep(0.01)
-            return
-
-    full_accumulated = []
-
-    # 2. Stream từ OpenAI GPT-4o-mini
-    if OPENAI_API_KEY and openai_circuit_breaker.can_execute():
-        try:
-            payload = _build_openai_payload(prompt, system_instruction, history, stream=True, max_tokens=max_tokens, temperature=temperature)
-            headers = {
-                "Authorization": f"Bearer {OPENAI_API_KEY}",
-                "Content-Type": "application/json"
-            }
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                async with client.stream("POST", "https://api.openai.com/v1/chat/completions", headers=headers, json=payload) as response:
-                    if response.status_code == 200:
-                        openai_circuit_breaker.record_success()
-                        async for line in response.aiter_lines():
-                            if line.startswith("data: "):
-                                data_str = line[6:].strip()
-                                if data_str == "[DONE]":
-                                    break
-                                try:
-                                    data = json.loads(data_str)
-                                    choices = data.get("choices", [])
-                                    if choices:
-                                        chunk = choices[0].get("delta", {}).get("content", "")
-                                        if chunk:
-                                            full_accumulated.append(chunk)
-                                            yield chunk
-                                except Exception:
-                                    continue
-                        if full_accumulated:
-                            if use_cache:
-                                set_cached_response(prompt, "".join(full_accumulated), role, cache_scope)
-                            return
-                    elif response.status_code == 429:
-                        openai_circuit_breaker.record_failure(is_quota_exceeded=True)
-                    else:
-                        openai_circuit_breaker.record_failure()
-        except Exception as e:
-            logger.warning(f"[OpenAI Stream] Lỗi kết nối: {e}")
-            openai_circuit_breaker.record_failure()
-
-    # 3. Fallback sang Gemini Streaming nếu OpenAI chưa yield được chunk nào
-    if _gemini_client is not None and GEMINI_API_KEY and not full_accumulated:
-        loop = asyncio.get_event_loop()
-        contents = []
-        for h in _optimize_history(history):
-            prefix = "Người dùng: " if h["role"] == "user" else "UTH Assistant: "
-            contents.append(f"{prefix}{h['content']}")
-        contents.append(f"Người dùng: {prompt.strip()}")
-
-        for model_name in CANDIDATE_GEMINI_MODELS:
-            try:
-                def _create_stream():
-                    return _gemini_client.models.generate_content_stream(
-                        model=model_name,
-                        contents=contents,
-                        config={
-                            'system_instruction': system_instruction,
-                            'temperature': temperature,
-                            'max_output_tokens': max_tokens,
-                        }
-                    )
-                stream = await loop.run_in_executor(None, _create_stream)
-                has_yielded = False
-                for chunk in stream:
-                    if chunk and chunk.text:
-                        has_yielded = True
-                        full_accumulated.append(chunk.text)
-                        yield chunk.text
-                        await asyncio.sleep(0.005)
-                if has_yielded:
-                    if use_cache:
-                        set_cached_response(prompt, "".join(full_accumulated), role, cache_scope)
-                    return
-            except Exception as e:
-                logger.warning(f"[Gemini Stream] Thất bại với {model_name}: {e}")
-                continue
-
-    # 4. Fallback cuối cùng nếu cả 2 provider cloud đều không yield được
-    fallback_reply = await generate_response(prompt, system_instruction, history, temperature, max_tokens, role, cache_scope, use_cache=use_cache)
-    if fallback_reply:
-        words = fallback_reply.split(" ")
-        for i, word in enumerate(words):
-            chunk = word + (" " if i < len(words) - 1 else "")
-            yield chunk
-            await asyncio.sleep(0.01)
+    """Buffer before emitting chunks so fallbacks cannot mix providers."""
+    answer = await generate_response(prompt, system_instruction, history, temperature,
+                                     max_tokens, role, cache_scope, use_cache)
+    if answer:
+        for start in range(0, len(answer), 64):
+            yield answer[start:start + 64]
 
 
-# Alias tương thích ngược cho codebase hiện tại
 is_gemini_available = is_ai_available
