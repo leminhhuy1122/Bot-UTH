@@ -5,7 +5,7 @@ from backend.app.services.everyday import clean
 
 # Keep recommendations separate from mutations. Opening a view never submits anything.
 VIEWS = {
-    "grades": (r"bang diem|ket qua hoc tap|diem cac mon|gpa|cpa|xem diem",
+    "grades": (r"bang diem|ket qua hoc tap|diem cac mon|gpa|cpa|xem diem|diem mon|diem giua ky|diem cuoi ky",
                "Kết quả học tập", "Chọn học kỳ để xem điểm từng môn và điểm thành phần."),
     "full-schedule": (r"lich hoc|thoi khoa bieu|tkb|lich tuan",
                       "Thời khóa biểu", "Trên Cổng sinh viên, chọn tuần rồi bấm vào buổi học để xem phòng và giảng viên."),

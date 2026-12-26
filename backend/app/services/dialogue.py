@@ -1863,6 +1863,13 @@ def _reason_about_records(raw, q, student, history, parent):
                 result = f"{(left if delta > 0 else right)['name']} {label}" if delta else "Hai môn bằng nhau"
                 return Answer("GRADES", result + ". " + " · ".join(f"{c['name']}: {c[key]}{unit}" for c in (left, right)))
         return Answer("CLARIFY", "Bạn cho mình mã hai học phần cần so sánh nhé.")
+    if "diem mon do" in q and "thu vien" not in q and "bai tap" not in q:
+        last = next((norm(t["text"]) for t in reversed(history) if t["role"] == "model"), "")
+        codes = {norm(c["code"]) for c in courses if c.get("code") and norm(c["code"]) in last.split()}
+        if len(codes) == 1:
+            result = _course_grades(q.replace("mon do", "mon " + codes.pop()), student, parent)
+            if result:
+                return result
     if "thu vien" in q and "mon do" in q and "diem" in q:
         result = _course_grades("diem " + q.split("thu vien")[0], student, parent)
         if result:
@@ -1910,6 +1917,11 @@ def _reason_about_records(raw, q, student, history, parent):
             first = min(r["time"][:5] for r in valid)
             selected = [r for r in valid if r["time"].startswith(first)]
             notice += "Buổi bắt đầu sớm nhất:\n"
+    elif weekdays(q) and re.search(r"\bhoc mon (?:gi|nao)\b", q) and not re.search(
+        r"bai tap|diem|buoi|sang|chieu|toi co|toi hoc luc|lich thi|tuan sau|tuan truoc|\d+h", q
+    ):
+        selected = [r for r in rows if r["day"] in weekdays(q)]
+        notice += f"Lịch học của {'cháu ' if parent else ''}**{student['name']}**\n"
     elif re.search(r"ai dung lop|(?:ten )?giang vien day mon", q):
         selected = _match_subject(q, rows, "course", "courseCode")
         if not selected and re.search(r"\bcsdl\b", q):
@@ -1940,7 +1952,7 @@ def _reason_about_records(raw, q, student, history, parent):
         selected = _match_subject(previous, rows, "course", "courseCode")
         if len(selected) != 1:
             return Answer("CLARIFY", "Bạn cho mình tên hoặc mã môn để đối chiếu thời khóa biểu nhé.")
-    elif re.search(r"(?:thay|co|giang vien) do day|mon do .*bai tap", q):
+    elif re.search(r"(?:thay|co|giang vien) (?:do|ay) (?:con |dang )?(?:giang )?day|mon (?:do|ay) .*bai tap", q):
         for turn in reversed(history[-6:]):
             if turn["role"] != "model":
                 continue

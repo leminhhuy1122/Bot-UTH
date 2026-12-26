@@ -615,6 +615,14 @@ def main():
         ("Môn đó mình có bài tập nào chưa nộp không?", ["Lab 04"], ["TF-IDF"]),
         ("Thế điểm môn đó trong bảng điểm hiện tại của mình bao nhiêu?", ["8.83"], ["IT3043"]),
     ])
+    conversation([
+        ("Tuần này có môn học gì không?", ["Thứ 5"], []),
+        ("Thứ 5 mình học môn gì?", ["CSDL", "Lê Minh Tuấn"], []),
+        ("Thầy đó còn dạy môn nào nữa không?", ["CSDL", "Lê Minh Tuấn"], []),
+        ("Môn đó có bài tập nào chưa nộp không?", ["Lab 04"], ["TF-IDF", "Đồ án giữa kỳ"]),
+        ("Còn điểm môn đó thì sao?", ["IT3042", "8.83"], ["IT3043"]),
+        ("Mở giúp mình luôn", ["Mở ngay", "Kết quả học tập"], []),
+    ])
     ask("Giữa môn Mạng máy tính và môn Lập trình Web thì môn nào điểm cao hơn?", ["9.16", "8.26", "cao điểm hơn"])
     ask("Môn Toán rời rạc với môn Cấu trúc dữ liệu thì môn nào nặng tín chỉ hơn?", ["nhiều tín chỉ hơn"], ["145"])
     ask("Nếu mình nghỉ học thứ 5 tuần này thì mất môn gì?", ["CSDL", "B1.105"], ["bảo lưu"])
