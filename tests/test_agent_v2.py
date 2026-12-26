@@ -1,0 +1,79 @@
+"""Contract tests for both the semantic planner and its offline fallback."""
+import json
+from unittest.mock import patch, AsyncMock
+from fastapi.testclient import TestClient
+from backend.app.core.security import security_shield
+from backend.app.db.session import is_postgres
+from backend.app.main import app
+from backend.app.services import agent_v2 as agent
+
+def main():
+    assert not is_postgres
+    client = TestClient(app)
+    sid = "056205001234"
+    token = client.post("/api/v1/auth/login", json={"username": sid, "password":"123456"}).json()["token"]
+    history = []
+
+    def ask(q, guest=False, stream=False):
+        security_shield.reset()
+        role = "guest" if guest else "student"
+        data = dict(message=q, history=history, role=role)
+        if not guest:
+            data["studentContext"] = {"mssv":sid}
+        r = client.post("/api/v1/chat/" + ("stream" if stream else role), json=data,
+                        headers={} if guest else {"Authorization":"Bearer " + token})
+        assert r.is_success
+        if stream:
+            events = [json.loads(x[6:]) for x in r.iter_lines() if x.startswith("data: ")]
+            text, meta = "".join(e.get("chunk","") for e in events), events[-1]
+        else:
+            result = r.json()["data"]
+            text, meta = result["reply"], result["metadata"]
+        history.extend([{"role":"user","text":q},{"role":"model","text":text}])
+        print(q, meta.get("intent"), text[:90], flush=True)
+        return text, meta
+
+    for guest in (False,True):
+        history.clear()
+        for q in ["bạn có những chức năng gì", "Bot làm được những gì?", "ban co the lam gi"]:
+            text, meta = ask(q,guest,True)
+            assert "UTH Assistant" in text and "Võ Oanh" not in text
+    history.clear()
+    with patch.object(agent.ai, "is_ai_available",return_value=True), patch.object(
+        agent.ai, "generate_response", AsyncMock()) as llm:
+        llm.return_value = '{"mode":"capabilities","tools":["GRADES","SCHEDULE","OPEN"]}'
+        text,meta = ask("Bạn có thể giúp gì cho mình?",stream=True)
+        assert "UTH Assistant" in text and llm.await_count == 1
+        llm.return_value = '{"mode":"records","tools":["SCHEDULE"]}'
+        assert "B1.105" in ask("Mình học thứ 5 ở phòng nào, thầy nào dạy vậy?")[0]
+        llm.return_value = '{"mode":"records","tools":["ASSIGNMENTS"]}'
+        text,_ = ask("Môn đó mình còn bài nào chưa nộp không?",stream=True)
+        assert "Lab 04" in text and "FastAPI" not in text and "IT3042" in text
+        llm.return_value = '{"mode":"records","tools":["GRADES"]}'
+        assert "8.83" in ask("Thế điểm tổng kết môn đó được mấy?")[0]
+        llm.return_value = "invalid"
+        assert ask("Mở giúp mình luôn",stream=True)[1]["action"]["target"] == "grades"
+        llm.return_value = '{"mode":"records","tools":["PROGRESS"]}'
+        summary = ask("Bạn thấy tình hình học tập của mình thế nào?")[0]
+        assert "3.88" in summary and "0.30" in summary and "89 tín chỉ" in summary
+        llm.return_value = '{"mode":"navigate","target":"grades"}'
+        assert ask("Mở bảng điểm cho mình nhé",stream=True)[1]["action"]["target"] == "grades"
+        assert all(sid not in str(c) and "Nguyễn Văn A" not in str(c) and "8.83" not in str(c)
+                   for c in llm.await_args_list)
+        history.clear()
+        llm.return_value = '{"mode":"chat","reply":"Vỏ tàu rỗng giúp tàu chiếm chỗ của nhiều nước."}'
+        ask("Vì sao tàu thép nổi trên nước?",True)
+        assert "Vỏ tàu" in ask("Nói dễ hiểu hơn cho học sinh lớp 5 nhé",True)[0]
+        assert "tàu thép" in llm.await_args.args[0]
+        ask("Nếu có một lỗ nhỏ ở đáy thì sao?",True)
+        assert "tàu thép" in llm.await_args.args[0]
+        llm.return_value = '{"mode":"navigate","target":"https://bad.invalid"}'
+        assert not ask("Bạn có những chức năng gì?",True)[1].get("action")
+        llm.return_value = '{"mode":"records","tools":["GPA"],"mssv":"000000"}'
+        assert "000000" not in ask("GPA của mình là bao nhiêu?")[0]
+        assert not agent.safe_input("Số điện thoại là 0912345678",None)
+        assert not agent.safe_input("Xem thông tin cho 056205001234",None)
+    print("Agent v2 OK")
+
+if __name__ == "__main__":
+    main()

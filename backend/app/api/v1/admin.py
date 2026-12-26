@@ -36,7 +36,7 @@ from backend.app.services.nlp_engine import (
     find_fast_instant_answer
 )
 from backend.app.services.training_data import UTH_TRAINING_CORPUS
-from backend.app.services.gemini_ai import is_gemini_available, last_model, generate_response
+from backend.app.services.gemini_ai import metrics as ai_metrics, is_gemini_available, last_model, generate_response
 import re
 from backend.app.db.seed_20_students import generate_courses_grades, generate_weekly_schedule
 from backend.app.db.seed_student_assignments import parse_or_generate_assignments
@@ -1303,6 +1303,7 @@ async def test_query(req: TestQueryRequest, db: Session = Depends(get_db)):
     5. Phản hồi thực tế từ Google Gemini 3.5 AI.
     """
     start = time.time()
+    last_model.set("none")
     role = (req.role or "student").lower()
     mssv = req.mssv or "056205001234"
 
@@ -1424,7 +1425,7 @@ async def test_query(req: TestQueryRequest, db: Session = Depends(get_db)):
                     max_tokens=bot_config.get("maxTokens", 450)
                 )
             except Exception as e:
-                ai_answer = f"Lỗi gọi Gemini AI ({str(e)[:50]}), dùng câu trả lời RAG cục bộ."
+                ai_answer = None
 
         # Nếu Gemini chưa có key hoặc lỗi, dùng trích xuất RAG / Fast match
         if not ai_answer and matched:
@@ -1462,7 +1463,7 @@ async def test_query(req: TestQueryRequest, db: Session = Depends(get_db)):
         "contextInjected": context_preview,
         "aiAnswer": ai_answer,
         "latencyMs": latency,
-        "modelUsed": "Google Gemini 3.5 & Python NLP RAG"
+        "modelUsed": last_model.get() if last_model.get() != "none" else "Xử lý nội bộ"
     }
 
 # ----------------- 5. NHẬT KÝ KIỂM TOÁN AN NINH & GIÁM SÁT HẠ TẦNG (SYSTEM MONITORING) -----------------
@@ -1625,6 +1626,7 @@ async def get_system_metrics(db: Session = Depends(get_db), admin: User = Depend
             "uptimeSeconds": server_uptime_seconds,
             "uptimeFormatted": uptime_str
         },
+        "ai": ai_metrics(),
         "auditBuffer": {
             **buffer_metrics,
             "totalLogsInDb": total_logs_in_db,

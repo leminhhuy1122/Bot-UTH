@@ -294,7 +294,7 @@ def _verify_chat_identity(request: Request, role: str, context: Any, db: Session
 
 def _allow_verbatim_faq(query: str) -> bool:
     """A requested summary needs the grounded answer path, even on a cache hit."""
-    return bot_config.get("enableFastCache", True) and not re.search(
+    return not is_ai_available() and bot_config.get("enableFastCache", True) and not re.search(
         r"\b(?:ngan gon|ngan thoi|tom tat|tung buoc)\b", remove_accents(query.lower())
     )
 
@@ -1852,14 +1852,17 @@ async def _route_personal(query, history, role, student, kb):
 
 
 async def _dialogue_result(query, history, role, student, kb, db, client_ip, start):
-    from backend.app.services import portal_navigation
-    engine = "UTH Dialogue"
+    from backend.app.services import portal_navigation, agent_v2
+    planned, planned_guide, engine = await agent_v2.respond(
+        query, history, role, student, kb, _public_reply, bot_config)
     original_query = query
     query = dialogue_engine.active_request(query)
     greeting = dialogue_engine.social(dialogue_engine.norm(query))
-    brief = study_brief(query, history, role) if not greeting and (student or role == "guest") else None
+    brief = study_brief(query, history, role) if not planned and not greeting and (student or role == "guest") else None
     guide = portal_navigation.guide(query, history) if student and role == "student" else None
-    if guide:
+    if planned:
+        answer, guide = planned, planned_guide
+    elif guide:
         answer = Answer("NAVIGATION", guide[0])
     elif brief:
         suggestion = None

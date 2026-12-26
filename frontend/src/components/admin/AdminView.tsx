@@ -770,7 +770,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
           matchedDocs: [],
           aiAnswer: 'Đã nhận diện câu hỏi thông qua bộ từ khóa xử lý NLP của UTH Assistant.',
           latencyMs: 12.5,
-          modelUsed: 'Google Gemini 3.5 & Python NLP RAG',
+          modelUsed: 'AI đa mô hình và dữ liệu UTH',
         });
       }
     } catch {
@@ -1297,8 +1297,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                   onChange={(e) => setConfig({ ...config, engine: e.target.value as any })}
                   className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:border-[#008272]"
                 >
-                  <option value="hybrid_python_gemini">Google Gemini 3.5 & Python NLP RAG (Khuyên dùng)</option>
-                  <option value="gemini_flash">Google Gemini 3.5 Flash Cloud (Trực tiếp)</option>
+                  <option value="hybrid_python_gemini">AI đa mô hình và dữ liệu UTH (Khuyên dùng)</option>
+                  <option value="gemini_flash">AI trực tuyến</option>
                   <option value="python_nlp_local">Python NLP Regex + Tokenizer (Cục bộ)</option>
                 </select>
               </div>
@@ -2232,6 +2232,29 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                     </div>
                   </div>
                 </div>
+
+                {systemMetrics?.ai && (
+                  <section className="rounded-2xl border border-slate-200 bg-white p-5">
+                    <h4 className="font-bold text-sm text-slate-800">Hoạt động của trợ lý AI</h4>
+                    <p className="my-2 text-xs text-slate-600">Ưu tiên gọi {systemMetrics.ai.order.join(' → ') || 'xử lý nội bộ'}</p>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs text-left whitespace-nowrap">
+                        <thead className="text-slate-500 bg-slate-50">
+                          <tr>{['Model','Lượt gọi','Lỗi hoặc hủy','Token vào / ra','Chi phí được báo'].map(h => <th className="px-3 py-2" key={h}>{h}</th>)}</tr>
+                        </thead>
+                        <tbody>{systemMetrics.ai.models.map(m => (
+                          <tr key={m.provider + m.model} className="border-t border-slate-100">
+                            <td className="px-3 py-3 font-semibold">{m.model}</td>
+                            <td className="px-3">{m.calls}</td><td className="px-3">{m.failures}</td>
+                            <td className="px-3">{m.reported ? m.inputTokens.toLocaleString() + ' / ' + m.outputTokens.toLocaleString() + ' (' + m.reported + ' lượt)' : 'Chưa có dữ liệu'}</td>
+                            <td className="px-3">{m.billed ? '$' + m.costUsd.toFixed(5) + ' (' + m.billed + ' lượt)' : 'Chưa có dữ liệu'}</td>
+                          </tr>
+                        ))}</tbody>
+                      </table>
+                    </div>
+                    <p className="mt-2 text-xs text-slate-500">Tính từ lúc tiến trình khởi động. Một câu hỏi có thể gọi nhiều model. Token và chi phí chỉ cộng những lượt nhà cung cấp có báo số liệu.</p>
+                  </section>
+                )}
 
                 {/* Giám sát Buffer & Cơ chế tối ưu cho 1M+ người dùng */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -3259,7 +3282,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                 {/* Giới thiệu tổng quan */}
                 <div className="p-3.5 bg-teal-50/70 border border-teal-200/80 rounded-xl text-teal-900 leading-relaxed">
                   <strong className="text-[#008272] text-[13px] block mb-1">Cơ chế RAG (Retrieval-Augmented Generation) là gì?</strong>
-                  Thay vì để AI tự do suy đoán thông tin dễ dẫn đến bịa đặt (Hallucination), UTH Assistant sử dụng mô hình <strong>RAG kết hợp Python NLP Engine & Google Gemini 3.5</strong>. Khi sinh viên đặt câu hỏi, hệ thống sẽ tự động tìm đúng văn bản chính sách của Trường UTH và đưa vào ngữ cảnh của AI để tổng hợp câu trả lời chính xác 100%.
+                  Trợ lý phân tích câu hỏi trước khi chọn nguồn. Với thủ tục của trường, hệ thống xếp hạng tài liệu liên quan và kiểm tra các số liệu trong câu trả lời.
                 </div>
 
                 {/* Sơ đồ 4 bước hoạt động */}
@@ -3306,7 +3329,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackToPortal }) => {
                         <strong className="text-slate-900 text-[12.5px]">Tạo phản hồi (Generation)</strong>
                       </div>
                       <p className="text-slate-600 text-[11.5px]">
-                        Google Gemini 3.5 AI nhận câu hỏi cùng tài liệu đối soát và dữ liệu cá nhân của sinh viên, tạo câu trả lời ngắn gọn, tự nhiên, đúng trọng tâm.
+                        Trợ lý phân tích yêu cầu, chọn công cụ phù hợp và kiểm tra kết quả trước khi trả lời. Backend xử lý hồ sơ theo quyền của tài khoản.
                       </p>
                     </div>
                   </div>

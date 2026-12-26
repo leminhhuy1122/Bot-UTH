@@ -29,7 +29,7 @@ def verify(key, model):
     payload = {"model": model, "max_tokens": 32,
                "messages": [{"role": "user", "content": "Reply only OK"}]}
     req = urllib.request.Request(BASE + "/v1/messages", json.dumps(payload).encode(),
-        {"Authorization": "Bearer " + key, "anthropic-version": "2023-06-01",
+        {"User-Agent": "BotUTH/1.0", "Authorization": "Bearer " + key, "anthropic-version": "2023-06-01",
          "Content-Type": "application/json"})
     try:
         with urllib.request.build_opener(NoRedirect).open(req, timeout=15) as response:

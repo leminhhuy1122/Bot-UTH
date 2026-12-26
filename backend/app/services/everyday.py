@@ -222,7 +222,9 @@ def general_prompt(query, history):
     related = re.fullmatch(r"(?:(?:the|vay) )?con [a-z ]{2,48} thi sao", q)
     if related and not public_question(query, related=True):
         return None
-    if not related and not CONTINUE.fullmatch(q):
+    if not related and not CONTINUE.fullmatch(q) and not re.fullmatch(
+        r"(?:noi|giai thich)(?: lai)? (?:de hieu|don gian) hon cho (?:hoc sinh|be|tre em) lop [0-9]{1,2}(?: nhe)?", q
+    ):
         return public_question(query)
     for turn in reversed(history[-12:]):
         if turn["role"] != "user" or CONTINUE.fullmatch(clean(turn["text"])):

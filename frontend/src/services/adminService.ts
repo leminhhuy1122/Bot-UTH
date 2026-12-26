@@ -385,6 +385,11 @@ export interface SystemMetrics {
     uptimeSeconds: number;
     uptimeFormatted: string;
   };
+  ai?: {
+    order: string[];
+    models: Array<{ provider: string; model: string; calls: number; failures: number;
+      inputTokens: number; outputTokens: number; reported: number; costUsd: number; billed: number }>;
+  };
   auditBuffer: {
     pendingLogs: number;
     bufferCapacity: number;

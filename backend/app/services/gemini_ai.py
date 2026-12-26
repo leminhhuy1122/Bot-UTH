@@ -194,6 +194,31 @@ FABLE_TOKEN = (os.getenv("ANTHROPIC_AUTH_TOKEN", "").strip()
 DEFAULT_ORDER = ("fable", "openai", "gemini", "groq")
 breakers = {name: CircuitBreaker() for name in DEFAULT_ORDER}
 last_model = ContextVar("last_model", default="none")
+# Process-local aggregates only. Never retain prompts, student identities or keys.
+_usage = {}
+
+
+def _count(provider, model, usage=None, failed=False):
+    row = _usage.setdefault((provider, model), dict(provider=provider, model=model, calls=0,
+        failures=0, inputTokens=0, outputTokens=0, reported=0, costUsd=0., billed=0))
+    row["calls"] += 1
+    row["failures"] += int(failed)
+    if not isinstance(usage, dict):
+        return
+    inp = usage.get("input_tokens", usage.get("prompt_tokens", usage.get("prompt_token_count")))
+    out = usage.get("output_tokens", usage.get("completion_tokens", usage.get("candidates_token_count")))
+    if isinstance(inp, int) and isinstance(out, int):
+        row["inputTokens"] += inp
+        row["outputTokens"] += out
+        row["reported"] += 1
+    if isinstance(usage.get("cost_usd"), (float, int)):
+        row["costUsd"] += usage["cost_usd"]
+        row["billed"] += 1
+
+
+def metrics():
+    return {"order": provider_order(), "models": [dict(row) for row in _usage.values()]}
+
 
 
 def provider_order():
@@ -216,7 +241,8 @@ async def _request(provider, model, prompt, system, history, temperature, limit)
         result = await asyncio.to_thread(
             _gemini_client.models.generate_content, model=model, contents=contents,
             config={"system_instruction": system, "temperature": temperature, "max_output_tokens": limit})
-        return (result.text or "").strip()
+        usage = getattr(result, "usage_metadata", None)
+        return (result.text or "").strip(), usage.model_dump() if hasattr(usage, "model_dump") else None
 
     if provider == "fable":
         url = FABLE_URL + "/v1/messages"
@@ -235,13 +261,13 @@ async def _request(provider, model, prompt, system, history, temperature, limit)
         body = _build_openai_payload(prompt, system, history, False, limit, temperature)
         body["model"] = model
 
-    async with httpx.AsyncClient(timeout=6, follow_redirects=False) as client:
+    async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
         response = await client.post(url, json=body, headers=headers)
         response.raise_for_status()
         data = response.json()
     if provider == "fable":
-        return "\n".join(block["text"] for block in data["content"] if block.get("type") == "text").strip()
-    return data["choices"][0]["message"]["content"].strip()
+        return "\n".join(block["text"] for block in data["content"] if block.get("type") == "text").strip(), data.get("usage")
+    return data["choices"][0]["message"]["content"].strip(), data.get("usage")
 
 
 async def generate_response(
@@ -265,19 +291,26 @@ async def generate_response(
             continue
         for model in models[provider]:
             try:
-                timeout = 4 if i + 1 < len(order) else 6
-                reply = await asyncio.wait_for(
+                timeout = (8 if provider == "fable" else 5) if i + 1 < len(order) else 10
+                reply, usage = await asyncio.wait_for(
                     _request(provider, model, prompt, system_instruction, history, temperature, max_tokens),
                     timeout=timeout)
                 if not reply:
-                    raise ValueError("empty completion")
+                    _count(provider, model, usage, failed=True)
+                    breaker.record_failure()
+                    break
+            except asyncio.CancelledError:
+                _count(provider, model, failed=True)
+                raise
             except Exception as exc:
+                _count(provider, model, failed=True)
                 status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
                 logger.warning("AI %s failed: %s", provider, status or type(exc).__name__)
                 if (status == 404 or type(exc).__name__ == "ClientError" and getattr(exc,"code",0) == 404) and model != models[provider][-1]:
                     continue
                 breaker.record_failure(is_quota_exceeded=status in (401, 402, 403, 429))
                 break
+            _count(provider, model, usage)
             breaker.record_success()
             last_model.set(model)
             logger.info("AI response: %s / %s", provider, model)
