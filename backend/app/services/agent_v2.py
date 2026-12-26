@@ -68,11 +68,15 @@ def capabilities(role, choice=None):
     if role == "student":
         return d.Answer("CAPABILITIES", "Mình là UTH Assistant. Mình có thể xem lịch học, tìm buổi rảnh, kiểm tra bài chưa nộp và so sánh điểm các môn cho bạn. Mình cũng tra được công nợ, giải thích quy định và chỉ đường đến đúng mục trên cổng.\n\nBạn thử hỏi “Tuần này mình rảnh buổi nào?” hoặc “Mở bảng điểm giúp mình” nhé. Bạn cũng có thể hỏi mình kiến thức ngoài trường.")
     if role == "parent":
-        return d.Answer("CAPABILITIES", "Em có thể giúp anh chị theo dõi lịch học, bài tập, kết quả học tập và học phí của cháu trong hồ sơ đã xác thực. Anh chị muốn xem tình hình học tập hay các khoản cần đóng trước ạ?")
+        return d.Answer("CAPABILITIES", "Em là UTH Assistant. Em có thể giúp anh chị theo dõi lịch học, bài tập, kết quả học tập và học phí của cháu trong hồ sơ đã xác thực. Anh chị muốn xem tình hình học tập hay các khoản cần đóng trước ạ?")
     return d.Answer("CAPABILITIES", "Mình là UTH Assistant. Bạn có thể hỏi mình về tuyển sinh, học phí, các cơ sở, thủ tục của trường hoặc nhờ giải thích kiến thức phổ thông. Để xem lịch học và điểm cá nhân, bạn cần đăng nhập nhé.")
 
 
 def asks_capabilities(q):
+    if re.search(r"hoi (?:ban|bot) (?:nhung )?thong tin gi|tro ly .*ho tro .*xem duoc nhung gi", q):
+        return True
+    if re.search(r"gioi thieu (?:ve )?(?:tro ly ao|bot|chatbot)", q) and not re.search(r"du an|he thong|kieu kien truc", q):
+        return True
     return CAP.search(q) and not re.search(r"\b(?:admin|playground|phan he|phong|khoa|website|phan mem|co so|hoc phan|thu vien|he thong|co quan|truong|cua (?!ban|bot|tro ly))\b", q)
 
 
@@ -128,19 +132,44 @@ async def plan(query, role, student, recent, course):
 
 
 def course_answer(q, code, student, parent):
-    if not student or not code or not re.search(r"\bmon (?:do|nay|ay)\b", q):
+    if not student or not code or re.search(r"\b(?:thu vien|ngoai|so sanh|khong can|khong phai)\b", q):
         return None
-    if re.search(r"\b(?:thu vien|ngoai|so sanh|khong can|khong phai)\b", q):
+    # Carry an unambiguous course into elliptical follow-ups, never across a new subject.
+    q = re.sub(r"\bgk\b", "giua ky", q)
+    q = re.sub(r"\bck\b", "cuoi ky", q)
+    reference = r"\bmon (?:do|nay|ay)\b"
+    if re.search(reference, q):
+        named = d._match_subject(re.sub(reference, "", q), student.get("coursesDetail") or [], "name", "code")
+        if len(named) > 1:
+            return None
+        if named:
+            code = named[0]["code"]
+        resolved = re.sub(reference, "mon " + d.norm(code), q)
+    elif re.fullmatch(
+        r"(?:(?:the|vay|con|cho|minh|em|chau|toi|xem|xin|hoi|voi|diem) )*"
+        r"(?:giua ky|cuoi ky|chuyen can|tong ket|diem thanh phan)"
+        r"(?: (?:va|voi|diem|giua ky|cuoi ky|chuyen can|tong ket|thi sao|duoc|may|la|bao nhieu|nhi|vay|a|nhe))*",
+        q.strip()
+    ):
+        resolved = q + " mon " + d.norm(code)
+    else:
         return None
-    resolved = re.sub(r"\bmon (?:do|nay|ay)\b", "mon " + d.norm(code), q)
     if re.search(r"\b(?:bai tap|bai nao|chua nop|deadline)\b", q):
         result = d.coursework(resolved, "", "", student, parent)
         course = next(c for c in student["coursesDetail"] if c.get("code") == code)
         if result:
-            return d.Answer(result.intent, f"{course['name']} ({code}) · " + result.text)
+            details = f"{course['name']} ({code}) · " + result.text
+            if re.search("thu may|lich hoc|hoc ngay nao", q):
+                rows, notice = d.week_rows(student.get("schedule") or [], d.now_vn().date(), q)
+                sessions = [f"{d.LABEL.get(r['day'], r['day'])} · {r['time']}" for r in rows
+                            if course in d._match_subject(d.norm(r["course"]), [course], "name", "code")]
+                summary = ", ".join(sessions) or "Chưa thấy môn này trong lịch học."
+                details = f"{notice.strip()} {summary}\n{details}"
+            return d.Answer(result.intent, details)
     elif re.search(r"\b(?:diem|tong ket|chuyen can|giua ky|cuoi ky)\b", q):
-        resolved = re.sub(r"\bgk\b", "giua ky", resolved)
-        resolved = re.sub(r"\bck\b", "cuoi ky", resolved)
+        if "diem" not in resolved.split():
+            resolved = "diem " + resolved
+        resolved = resolved.replace("diem thanh phan", "diem chuyen can giua ky cuoi ky")
         return d._course_grades(resolved, student, parent)
 
 
@@ -220,13 +249,110 @@ def records(plan, query, history, role, student, kb):
     return d.Answer(parts[0].intent, "\n\n".join(dict.fromkeys(item.text for item in parts)))
 
 
+def contextual_facts(query, q, history, role, student, kb):
+    parent = role == "parent"
+    if re.search(r"\b(?:sdt|so dien thoai|email)\b", q) and re.search(
+        r"giang vien|thay day|(?:cua |rieng )(?:thay|co) .*day|(?:thay|co) day mon", q
+    ):
+        return d.Answer("UNAVAILABLE", "Mình không có thông tin liên hệ riêng của giảng viên. Văn phòng khoa có thể giúp kết nối với thầy cô phụ trách môn học.")
+    if parent and "bang diem" in q and re.search("bam|vao dau|muc nao|cach xem", q):
+        return d.Answer("NAVIGATION", "Anh chị vào **Cổng phụ huynh**, chọn **Tra cứu kết quả học tập** rồi xem **Bảng điểm chi tiết** của cháu.")
+    if not student:
+        return None
+    previous = next((d.norm(t["text"]) for t in reversed(history) if t["role"] == "user"), "")
+    if "hoc lai" in q and "cpa" in q and "tinh" in q:
+        return d._focused_facts("diem f hoc lai tinh diem", student, kb, parent)
+    if "chua dong" in q and re.search("khoa portal|huy lop", q) and re.search("hoc phi|dong .*khoan|thanh toan", previous):
+        return d._focused_facts("chua dong hoc phi qua han khoa portal", student, kb, parent)
+    if "hoc bong" in q and re.search("hoi nham|khong phai hoi", q) and "bao nhieu tien" in q:
+        return d._scholarship(student)
+    if "co so nao" in q and "nganh" in q and "lop" in q:
+        rows, notice = d.week_rows(student.get("schedule") or [], d.now_vn().date(), q)
+        campus = d._campus_summary(q, rows, notice, parent)
+        if student.get("major") and student.get("classId"):
+            owner = "Cháu" if parent else "Bạn"
+            return d.Answer("IDENTITY", f"{owner} học ngành **{student['major']}**, lớp **{student['classId']}**. " + campus.text)
+    if "phi khac" in q and "cong" in q and "hoc phi" in previous and "hoc phi" not in q and "du khong" in q:
+        q += " hoc phi"
+    if "hoc phi" in q and re.search(r"\bdu (?:khong|chu|chua)\b", q) and not re.search("khong can|tru |ngoai ", q):
+        return d._reason_about_records(query, q, student, history, parent)
+    if "no hoc phi" in q and "phi khac" in q and "tinh hinh" in q and student.get("debtAmount") is not None:
+        return d.Answer("TUITION", f"Còn nợ **{student['debtAmount']:,.0f} VNĐ** học phí. " + d._other_fees(student, parent).text)
+    if "ky nay" in q and re.search("diem (cao|thap) nhat", q):
+        return d._filter_grades(query, q, student.get("coursesDetail") or [])
+
+
+def portal_questions(q, role, student, kb):
+    if re.fullmatch(r"(?:(?:ok|ro|het|roi|da|vang) )*cam on (?:ban|bot|em)(?: (?:nhieu|nhe|nha|da|tu van|rat|ky|anh|chao|em))*", q):
+        return d.Answer("GREETING", "Em rất vui được hỗ trợ gia đình ạ!" if role == "parent" else "Không có gì, khi cần cứ hỏi mình nhé!")
+    if "toeic" in q and re.search("chuan dau ra|toi thieu", q):
+        for doc in kb:
+            for line in doc.get("answer", "").splitlines():
+                if "Chứng chỉ TOEIC:" in line:
+                    return d.Answer("LANGUAGE", "Theo quy định xét miễn chung, " + line.strip("+ ") +
+                                    " Mình chưa có xác nhận riêng về chuẩn đầu ra của ngành và khóa bạn hỏi.", (doc["question"],))
+    if re.search("phong cong tac sinh vien|ctsv", q) and re.search("lien he|dien thoai", q):
+        info = find_curated_answer("liên hệ phòng CTSV")
+        for line in (info or {}).get("reply", "").splitlines():
+            if "A-104" in line:
+                return d.Answer("CONTACT", line + "\nBạn cũng có thể gửi yêu cầu tại https://support.ut.edu.vn.")
+    if "chuyen khoan" in q and "hoc phi" in q and "cu phap" in q:
+        info = find_curated_answer("số tài khoản ngân hàng đóng học phí")
+        section = (info or {}).get("reply", "").partition("2. **Thông tin chuyển khoản đóng học phí**:")[2]
+        if info and info.get("tc_id") == "TUITION_STK":
+            section = info["reply"].partition("\n")[2]
+        if section:
+            return d.Answer("TUITION", "Thông tin mô phỏng trên cổng demo. Không chuyển tiền thật.\n" + section.strip())
+    focus = q.split("chu khong phai")[0]
+    if role == "guest" and re.search("tin chi|hoc phi", q) and not re.search("mien|giam|hoc bong|so sanh|nganh|duoc hoc|bac si", q):
+        english = "hoan toan bang tieng anh" in focus
+        clc = bool(re.search("chat luong cao|clc", focus))
+        if english != clc and not re.search("dai tra|chuong trinh chuan", focus):
+            info = find_curated_answer("mức học phí trường UTH")
+            lines = [line for line in (info or {}).get("reply", "").splitlines()
+                     if ("Học phần tiếng" in line if english else "(CLC)" in line)]
+            if lines:
+                return d.Answer("TUITION_RATE", ("Có, UTH có chương trình học hoàn toàn bằng tiếng Anh.\n" if english else "") + "\n".join(lines))
+    if role == "guest" and re.search(r"(?:chua|khong can|khong) dang nhap|la khach", q) and re.search(
+        r"(?:xem|tra cuu|lam|hoi|dung) (?:duoc )?(?:nhung )?(?:gi|muc nao)", q
+    ):
+        return capabilities("guest")
+    if role == "guest" and "dang nhap" in q and re.search(
+        r"cach dang nhap|lam sao (?:de )?dang nhap|dang nhap (?:o dau|the nao|nhu the nao)", q
+    ) and not re.search(r"loi|quen|khong (?:the )?dang nhap|mat khau", q):
+        return d.Answer("LOGIN_HELP", "Bạn mở trang đăng nhập của cổng. Nếu là sinh viên, nhập mã số sinh viên vào ô **Tên người dùng**, nhập mật khẩu rồi chọn **Đăng nhập**. Nếu là phụ huynh, chọn **Dành cho Phụ huynh tra cứu học tập** bên dưới.")
+    if role == "guest" and re.search(r"co (?:nhung |cac )?(?:chuyen )?nganh (?:dao tao )?(?:nao|gi)|danh sach (?:cac )?nganh", q) and not re.search(
+        r"diem chuan|hoc phi|to hop|nam 20|bac si|duoc hoc|nganh nao (?:phu hop|de|tot|cao|thap)", q
+    ):
+        for doc in kb:
+            if "khoa va chuyen nganh dao tao" in d.norm(doc.get("question", "")):
+                return d.Answer("ADMISSION", doc["answer"], (doc["question"],))
+    if "hoc phi" in q and re.search(r"tim hieu|ban be|tham khao|tuyen sinh|muc hoc phi|bieu phi", q):
+        info = find_curated_answer(q)
+        if info and info.get("tc_id") == "TC15":
+            return d.Answer("TUITION_RATE", info["reply"])
+    if student and "gpa" in q and "cpa" in q and re.search(r"chenh|cao hon|thap hon|kem nhau", q) and not re.search(
+        r"\d|neu|gia su|ky truoc|hoc bong|hoc phi|tin chi|ren luyen", q
+    ):
+        gpa, cpa = student.get("gpa4"), student.get("cpa4")
+        if gpa is not None and cpa is not None:
+            delta = round(gpa - cpa, 2)
+            comparison = "Hai điểm bằng nhau." if not delta else (
+                f"GPA {'cao' if delta > 0 else 'thấp'} hơn CPA **{abs(delta):.2f} điểm**.")
+            return d.Answer("GPA", f"{comparison} GPA học kỳ là **{gpa:.2f}/4**, CPA tích lũy là **{cpa:.2f}/4**.")
+    return None
+
+
 async def respond(query, history, role, student, kb, public_reply, config):
     recent, course = memory(history, student)
     choice = await plan(query, role, student, recent, course)
-    q = d.norm(d.active_request(query))
+    q = " ".join(d.norm(d.active_request(query)).split())
     guide = nav.guide(query, history) if role == "student" else None
     model = ai.last_model.get() if choice else None
     engine = f"UTH Agent / {model}" if choice else "UTH Dialogue"
+    portal = contextual_facts(query, q, history, role, student, kb) or portal_questions(q, role, student, kb)
+    if portal:
+        return portal, None, engine
     if asks_capabilities(q) or (choice and choice.mode == "capabilities" and not re.search(r"admin|playground|phan he|phong ban", q)):
         return capabilities(role, choice), None, engine
     if guide:

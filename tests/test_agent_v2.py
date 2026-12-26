@@ -33,6 +33,24 @@ def main():
         print(q, meta.get("intent"), text[:90], flush=True)
         return text, meta
 
+    assert "Trí tuệ nhân tạo" in ask("Thứ 3 mình học môn nào?")[0]
+    assert "8.6" in ask("Còn điểm cuối kỳ môn này?", stream=True)[0]
+    assert "8.2" in ask("Vậy điểm giữa kỳ thì sao?")[0]
+    assert "TF-IDF" in ask("Bài tập môn này nộp chưa?", stream=True)[0]
+    assert ask("Muốn vào nộp bài tập đó thì bấm mục nào?")[1]["action"]["target"] == "elearning"
+    assert "IT3044" in ask("Chuyển sang môn Mạng máy tính đi, môn đó mình được mấy điểm?")[0]
+    assert "IT3043" in ask("À thôi chuyển sang môn Trí tuệ nhân tạo đi, môn đó mình được mấy điểm?", stream=True)[0]
+    history.clear()
+    assert "0.30" in ask("GPA với CPA chênh nhau bao nhiêu?")[0]
+    assert ask("Đăng ký học lại thì vào mục nào?")[1]["action"]["target"] == "course-registration"
+    assert ask("Mình muốn xem cây chương trình khung thì vào mục nào?", stream=True)[1]["action"]["target"] == "curriculum"
+    assert ask("Đóng các khoản đó online qua VNPay thì mở mục nào?")[1]["action"]["target"] == "payment"
+    text, meta = ask("Mình muốn tìm hiểu học phí trường UTH cho bạn bè")
+    assert "515.000" in text and not meta.get("action")
+    assert "giảng viên" in ask("Xin số điện thoại riêng của cô Mai dạy môn này?", stream=True)[0]
+    history.clear()
+    assert "UTH Assistant" in ask("Mình chưa đăng nhập thì xem được gì?", True)[0]
+    assert "Đăng nhập" in ask("Làm sao đăng nhập?", True, True)[0]
     for guest in (False,True):
         history.clear()
         for q in ["bạn có những chức năng gì", "Bot làm được những gì?", "ban co the lam gi"]:

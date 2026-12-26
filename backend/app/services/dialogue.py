@@ -1714,7 +1714,7 @@ def _filter_grades(raw, q, courses):
     count = re.search(r"(bao nhieu|may) mon", q) and re.search(r"da hoc qua|da qua|da dat", q)
     extreme = re.search(r"diem (cao|thap) nhat", re.sub(r"(cao|thap) diem nhat", r"diem \1 nhat", q))
     term = re.search(r"\b(?:hk|hoc ky) *([123])\b(?: (?:nam hoc )?(\d{4})(?: \d{4})?)?", q)
-    if not (count or (threshold and re.search(r"diem|dat tu|tro len", q)) or (extreme and (term or "ky truoc" in q))):
+    if not (count or (threshold and re.search(r"diem|dat tu|tro len", q)) or (extreme and (term or "ky truoc" in q or "ky nay" in q))):
         return None
     terms = list(dict.fromkeys(c.get("semester") for c in courses if c.get("semester")))
     chosen = None
@@ -1818,7 +1818,7 @@ def _reason_about_records(raw, q, student, history, parent):
             return Answer("CREDITS", f"{who} thuộc khóa **{cohort}**{estimate}. Đã tích lũy **{acc:g}/{req:g} tín chỉ**, còn thiếu **{max(0, req-acc):g} tín chỉ**. Chưa thể chốt ngày tốt nghiệp vì còn phụ thuộc tiến độ học và chuẩn đầu ra.")
     if parent and re.search("huong dan|cach xem|lam sao", q) and "xem diem" in q and "mon" not in q:
         return Answer("GPA", f"Anh chị mở Cổng phụ huynh, chọn Tra cứu kết quả học tập rồi mở Bảng Điểm Chi Tiết và chọn học kỳ. GPA học kỳ của cháu hiện là **{student['gpa4']}/4.00**, CPA tích lũy là **{student['cpa4']}/4.00**.")
-    if "hoc phi" in q and re.search(r"\bdu (?:khong|chua)|thieu bao nhieu", q):
+    if "hoc phi" in q and re.search(r"\bdu (?:khong|chua|chu)\b|thieu bao nhieu", q):
         amount = re.search(r"\b(\d{1,4}(?:[.,]\d{1,3})?)\s*(triệu|trieu|tr|nghìn|nghin|k)\b", raw.lower())
         if amount and student.get("debtAmount") is not None:
             scale = 1000000 if amount[2].startswith("tr") else 1000

@@ -12,8 +12,8 @@ VIEWS = {
     "elearning": (r"bai tap|nop bai|elearning|e learning|deadline|dao tao truc tuyen",
                   "Đào tạo trực tuyến", "Chọn môn và bài tập, kiểm tra hạn nộp trước khi gửi bài."),
     "debt": (r"cong no|no hoc phi|tien no", "Tra cứu công nợ", "Đối chiếu khoản phải đóng với số tiền đã nộp."),
-    "payment": (r"thanh toan|hoc phi|dong tien", "Thanh toán học phí", "Kiểm tra thông tin sinh viên và số tiền trước khi xác nhận."),
-    "course-registration": (r"dang ky (?:hoc phan|mon|tin chi)|dkhp", "Đăng ký học phần", "Chọn học kỳ và lớp học phần, kiểm tra lịch trước khi đăng ký."),
+    "payment": (r"thanh toan|hoc phi|dong tien|dong .*khoan .*online", "Thanh toán học phí", "Kiểm tra thông tin sinh viên và số tiền trước khi xác nhận."),
+    "course-registration": (r"dang ky (?:hoc lai|hoc phan|mon|tin chi)|dkhp", "Đăng ký học phần", "Chọn học kỳ và lớp học phần, kiểm tra lịch trước khi đăng ký."),
     "curriculum": (r"chuong trinh khung|chuong trinh dao tao|ctk", "Chương trình khung", "Chọn học kỳ để xem các môn bắt buộc và tự chọn."),
     "card": (r"the (?:sinh vien|sv)|ma qr", "Thẻ sinh viên", "Xem thông tin trên thẻ điện tử của bạn."),
     "service": (r"ho tro truc tuyen|dich vu mot cua|giay xac nhan|phieu yeu cau", "Hỗ trợ trực tuyến", "Chọn loại yêu cầu, ghi rõ mục đích và lưu mã tiếp nhận sau khi gửi."),
@@ -39,7 +39,7 @@ def guide(query, history):
     q = clean(query)
     if re.search(r"\b(?:lich su|bien lai|cap nhat|doi anh|mat the|cap lai|khong can|dung mo|khong mo|chua mo|neu|bao nhieu|may gio|thu may|quy dinh|dieu kien|loi|bi khoa|mo (?:them )?lop)\b", q):
         return None
-    direct = re.search(r"\b(?:mo|dan (?:minh|toi|em)|dua (?:minh|toi|em)|vao dau|bam (?:vao )?dau|chuyen (?:sang|den)|truy cap|chi (?:minh|toi|em) cach|huong dan|xem o dau)\b", q)
+    direct = re.search(r"\b(?:mo|dan (?:minh|toi|em)|dua (?:minh|toi|em)|vao dau|(?:bam|vao|chon) (?:vao )?muc nao|bam (?:vao )?dau|chuyen (?:sang|den)|truy cap|chi (?:minh|toi|em) cach|huong dan|xem o dau)\b", q)
     if not direct and not re.search(r"\b(?:xem|tim|nop bai|dang ky)\b.*\bo dau\b", q):
         return None
     target = destination(q)
