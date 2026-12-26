@@ -17,61 +17,13 @@ async function getFallbackSeedData(): Promise<AdminStudentItem[]> {
   }
 }
 
-let isRefreshingAdminToken = false;
-let refreshPromise: Promise<string | null> | null = null;
-
-export async function ensureAdminToken(): Promise<string | null> {
-  const adminToken = localStorage.getItem('uth_admin_jwt_token') || localStorage.getItem('uth_jwt_token');
-  if (adminToken) return adminToken;
-
-  if (isRefreshingAdminToken && refreshPromise) {
-    return refreshPromise;
-  }
-
-  isRefreshingAdminToken = true;
-  refreshPromise = (async () => {
-    try {
-      const res = await fetch(apiUrl('/api/v1/auth/sync-admin-token'), { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.token) {
-          localStorage.setItem('uth_admin_jwt_token', data.token);
-          localStorage.setItem('uth_jwt_token', data.token);
-          return data.token;
-        }
-      }
-      const resQuick = await fetch(apiUrl('/api/v1/auth/quick-login'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: 'admin' }),
-      });
-      if (resQuick.ok) {
-        const dataQuick = await resQuick.json();
-        if (dataQuick.token) {
-          localStorage.setItem('uth_admin_jwt_token', dataQuick.token);
-          localStorage.setItem('uth_jwt_token', dataQuick.token);
-          return dataQuick.token;
-        }
-      }
-    } catch (e) {
-      console.warn('Lỗi auto-sync token admin:', e);
-    } finally {
-      isRefreshingAdminToken = false;
-      refreshPromise = null;
-    }
-    return null;
-  })();
-
-  return refreshPromise;
-}
-
 export function getAuthHeader(): Record<string, string> {
-  const token = localStorage.getItem('uth_admin_jwt_token') || localStorage.getItem('uth_jwt_token');
+  const token = localStorage.getItem('uth_jwt_token');
   return token ? { 'Authorization': `Bearer ${token}` } : {};
 }
 
 export async function adminFetch(input: string, init: RequestInit = {}): Promise<Response> {
-  let token = await ensureAdminToken();
+  const token = localStorage.getItem('uth_jwt_token');
   const headers = new Headers(init.headers || {});
   if (!headers.has('Content-Type') && !(init.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
@@ -80,19 +32,12 @@ export async function adminFetch(input: string, init: RequestInit = {}): Promise
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  let res = await fetch(input, { ...init, headers });
-
-  // Tự động phục hồi phiên nếu token hết hạn, bị lệch quyền sinh viên hoặc không hợp lệ (HTTP 401 hoặc 403)
-  if (res.status === 401 || res.status === 403) {
-    localStorage.removeItem('uth_admin_jwt_token');
-    localStorage.removeItem('uth_jwt_token');
-    const newToken = await ensureAdminToken();
-    if (newToken) {
-      headers.set('Authorization', `Bearer ${newToken}`);
-      res = await fetch(input, { ...init, headers });
-    }
+  const res = await fetch(input, { ...init, headers });
+  if ((res.status === 401 || res.status === 403) &&
+      localStorage.getItem('uth_user_role') === 'admin' &&
+      token === localStorage.getItem('uth_jwt_token')) {
+    window.dispatchEvent(new Event('uth-session-expired'));
   }
-
   return res;
 }
 

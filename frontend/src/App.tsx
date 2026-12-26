@@ -142,7 +142,7 @@ function AppContent() {
                 navigateTo('public');
               }}
             />
-          ) : currentView === 'admin' && isLoggedIn ? (
+          ) : currentView === 'admin' && role === 'admin' ? (
             <AdminView onBackToPortal={() => { logout(); navigateTo('login'); }} />
           ) : currentView === 'parent' ? (
             <ParentPortalView 
@@ -164,7 +164,7 @@ function AppContent() {
               currentStudent={session?.student}
               onBackToDashboard={() => navigateTo(isLoggedIn ? 'portal' : 'login')}
             />
-          ) : currentView === 'login' || currentView === 'portal' ? (
+          ) : currentView === 'login' || currentView === 'portal' || currentView === 'admin' ? (
             <LoginView 
               onLoginSuccess={handleLoginSuccess} 
               onContinueAsGuest={() => navigateTo('public')}

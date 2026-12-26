@@ -47,7 +47,8 @@ from backend.app.services.nlp_engine import (
     remove_accents,
     _clean_kb_answer
 )
-from backend.app.services.gemini_ai import generate_response
+from backend.app.services.gemini_ai import generate_response, is_ai_available
+from backend.app.services import dialogue as dialogue_engine, everyday
 from backend.app.services.dialogue import Answer, decide
 from backend.app.services.study_coach import SYSTEM, safe_suggestion, study_brief
 from backend.app.api.v1.admin import bot_config, reload_knowledge_cache
@@ -223,7 +224,7 @@ def verify_and_filter_security(
                 "status_code": 200
             }, sanitized
 
-    # 9. Khóa phạm vi UTH (Chặn viết code, giải toán/tính toán, làm bài hộ & ngoài luồng)
+    # 9. Giữ giới hạn làm bài hộ và viết code.
     is_off_topic, off_topic_msg = detect_off_topic_or_abuse_usage(sanitized)
     if is_off_topic:
         record_audit(db, role, client_ip, sanitized, False, "OFF_TOPIC_BLOCKED", off_topic_msg, 1.5)
@@ -248,8 +249,7 @@ def _check_out_of_scope_general_gate(
     if is_greeting_or_ack(effective_query):
         return (
             "GREETING",
-            "Chào bạn! Mình là **UTH Assistant** — chỉ hỗ trợ tra cứu thông tin Trường ĐH Giao thông Vận tải TP.HCM "
-            "(điểm GPA, lịch học, học phí, bài tập Elearning và quy chế). Bạn cần kiểm tra nội dung nào?",
+            "Chào bạn! Mình là **UTH Assistant**. Bạn muốn hỏi về trường hay trò chuyện một chút?",
             "UTH Domain Gate (Greeting)"
         )
     if (
@@ -397,13 +397,21 @@ def extract_live_student_data(st_record: StudentProfile) -> Dict[str, Any]:
                     "status": c.get("status", "Đạt")
                 })
 
+    # Older demo schedules assigned course codes by list position. Reconcile
+    # unambiguous name matches without changing any persisted records.
+    codes_by_name = {}
+    for course in courses_detail:
+        if course["name"] and course["code"]:
+            codes_by_name.setdefault(course["name"].strip().casefold(), set()).add(course["code"])
     schedule_detail = []
     if st_record.schedule:
         for item in st_record.schedule:
+            course_name = item.get("courseName") or item.get("course") or ""
+            codes = codes_by_name.get(course_name.strip().casefold(), set())
             schedule_detail.append({
                 "date": item.get("date", ""),
-                "course": item.get("courseName", item.get("course", "")),
-                "courseCode": item.get("courseCode", ""),
+                "course": course_name,
+                "courseCode": next(iter(codes)) if len(codes) == 1 else item.get("courseCode", ""),
                 "room": item.get("room", ""),
                 "time": item.get("time", ""),
                 "period": item.get("period", ""),
@@ -422,7 +430,7 @@ def extract_live_student_data(st_record: StudentProfile) -> Dict[str, Any]:
         "mssv": st_record.mssv,
         "gender": st_record.gender,
         "birthDate": st_record.birth_date,
-        "birthPlace": getattr(st_record, "birth_place", None) or "TP. Hồ Chí Minh",
+        "birthPlace": getattr(st_record, "birth_place", None),
         "educationLevel": getattr(st_record, "education_level", None) or "Đại học - chính quy",
         "phone": st_record.phone,
         "email": st_record.email,
@@ -739,7 +747,7 @@ def _format_full_student_profile(student_data: Dict[str, Any], is_parent: bool =
         header,
         f"- **Giới tính / Trạng thái**: {student_data.get('gender', '')} | **{student_data.get('status', 'Đang học')}**",
         f"- **Ngày sinh / Nơi sinh**: {student_data.get('birthDate', '')} — **{student_data.get('birthPlace', '')}**",
-        f"- **Email / SĐT**: {student_data.get('email', '')} | {student_data.get('phone', '')}",
+        f"- **Email**: {student_data.get('email', '')}",
         f"- **Bậc / Hệ / Lớp / Khóa**: {student_data.get('educationLevel', 'Đại học - chính quy')} | {student_data.get('trainingType', '')} | Lớp **{student_data.get('classId', '')}** (Khóa **{student_data.get('cohort', '')}**)",
         f"- **Khoa / Ngành / Chuyên ngành**: {student_data.get('faculty', '')} — **{student_data.get('major', '')}** (*{student_data.get('specialization', student_data.get('major', ''))}*)",
         f"- **Kết quả học tập & Tín chỉ**: GPA **{gpa4}/4.00** ({gpa10}/10) | CPA **{cpa4}/4.00** ({ranking}) | ĐRL **{tp}/100** | Tín chỉ **{acc:.0f}/{req:.0f} TC** (còn thiếu **{rem:.0f} TC**)",
@@ -1494,6 +1502,9 @@ def get_student_fallback_answer(
             'toan bo thong tin', 'day du thong tin', 'tat ca thong tin',
             'thong tin cua toi', 'thong tin cua em'
         ]):
+            details = dialogue_engine.profile_details(norm, student_data, query)
+            if details:
+                return details.text
             return _format_full_student_profile(student_data, is_parent=False)
 
         if effective_intent == 'INSURANCE' or any(k in norm for k in ['bao hiem', 'bhyt', 'vssid']):
@@ -1814,10 +1825,43 @@ def resolve_response_action(query: str, reply: str) -> Optional[Dict[str, Any]]:
     return None
 
 # ----------------- 1. ENDPOINT CHAT GUEST -----------------
+async def _route_personal(query, history, role, student, kb):
+    if not student or role not in ("student", "parent") or not is_ai_available():
+        return None
+    route = everyday.routing_request(query, history)
+    if not route:
+        return None
+    prompt, allowed = route
+    try:
+        result = await asyncio.wait_for(generate_response(
+            prompt=prompt, history=[], temperature=0, max_tokens=48,
+            system_instruction=(
+                "Chọn các mã chủ đề người dùng muốn xem trong ý hiện tại. INTRO là tự giới thiệu, "
+                "DEBT là công nợ, CONDUCT là rèn luyện, WEEK là lịch tuần, CREDITS là tín chỉ. "
+                "Bỏ ý bị phủ định. Chỉ xuất mã in hoa phân cách bằng dấu phẩy. Nếu mơ hồ xuất NONE."
+            ), role=role, use_cache=False,
+        ), timeout=5)
+    except Exception:
+        logger.warning("Personal topic routing unavailable")
+        return None
+    questions = everyday.selected_queries(result, allowed)
+    answers = [decide(question, [], role, student, kb) for question in questions]
+    if not answers or not all(answers):
+        return None
+    return Answer(answers[0].intent, "\n".join(dict.fromkeys(a.text for a in answers)))
+
+
 async def _dialogue_result(query, history, role, student, kb, db, client_ip, start):
+    from backend.app.services import portal_navigation
     engine = "UTH Dialogue"
-    brief = study_brief(query, history, role) if student or role == "guest" else None
-    if brief:
+    original_query = query
+    query = dialogue_engine.active_request(query)
+    greeting = dialogue_engine.social(dialogue_engine.norm(query))
+    brief = study_brief(query, history, role) if not greeting and (student or role == "guest") else None
+    guide = portal_navigation.guide(query, history) if student and role == "student" else None
+    if guide:
+        answer = Answer("NAVIGATION", guide[0])
+    elif brief:
         suggestion = None
         if brief.prompt:
             try:
@@ -1833,7 +1877,33 @@ async def _dialogue_result(query, history, role, student, kb, db, client_ip, sta
             suggestion = brief.fallback
         answer = Answer("STUDY_COACH", "\n\n".join(filter(None,[brief.heading, suggestion])))
     else:
-        answer = decide(query, history, role, student, kb)
+        local = everyday.local_answer(query, history, dialogue_engine.now_vn())
+        answer = Answer(*local) if local else decide(query, history, role, student, kb)
+        if not answer:
+            answer = await _route_personal(query, history, role, student, kb)
+            if answer:
+                engine = "UTH Dialogue + LLM Router"
+        if not answer:
+            prompt = everyday.general_prompt(query, history)
+            if prompt and not everyday.contains_profile_data(prompt, student):
+                generated = None
+                try:
+                    generated = await asyncio.wait_for(generate_response(
+                        prompt=prompt, system_instruction=everyday.GENERAL_SYSTEM,
+                        history=[], temperature=0.45, max_tokens=480, role=role,
+                        use_cache=False,
+                    ), timeout=9)
+                except Exception:
+                    logger.warning("General conversation unavailable")
+                if everyday.safe_general_reply(generated):
+                    engine = "UTH General + LLM"
+                    answer = Answer("GENERAL_AI", generated.strip())
+                else:
+                    answer = Answer("GENERAL_UNAVAILABLE",
+                        "Mình chưa trả lời được câu này vì trợ lý AI đang gián đoạn. Bạn thử lại sau một chút nhé.")
+    if not answer and query != original_query:
+        # Don't let the FAQ or full-profile fallback restore a cancelled topic.
+        answer = Answer("CLARIFY", "Mình đã bỏ qua phần bạn không cần. Bạn nói rõ hơn mục muốn xem nhé.")
     if not answer:
         return None
     reply, changed = sanitize_ai_output(answer.text, role=role, allowed_mssv=(student or {}).get("mssv"))
@@ -1842,6 +1912,13 @@ async def _dialogue_result(query, history, role, student, kb, db, client_ip, sta
     action_key = {"ASSIGNMENTS":"bài tập", "SCHEDULE":"lịch học", "TUITION":"học phí",
                   "SERVICE":"dịch vụ"}.get(answer.intent)
     action = resolve_response_action(action_key, reply) if action_key and role=="student" and not changed else None
+    if role == "student" and not changed:
+        if guide:
+            action = guide[1]
+        elif answer.intent in {"GPA", "GRADES"}:
+            action = portal_navigation.action("grades")
+        elif answer.intent == "TUITION" and "cong no" in dialogue_engine.norm(query):
+            action = portal_navigation.action("debt")
     references = [{"title": "Tài liệu UTH", "question": q} for q in answer.sources]
     return {"success": True, "data": {"reply": reply, "citations": references,
             "mode": "authenticated" if role=="student" else role,

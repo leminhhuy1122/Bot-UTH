@@ -487,6 +487,10 @@ def browser_check(app, mode):
                             ("Xem điểm kỳ này của tôi", "đăng nhập"),
                         ],
                         "student": [
+                            ("giới thiệu về tôi", "CN23CLC01"),
+                            ("hôm nay thứ mấy", "Hôm nay là"),
+                            ("Còn ngày mai thì sao?", "Ngày mai là"),
+                            ("2 + 3 x 4 bằng bao nhiêu?", "14"),
                             ("Mình còn thiếu bao nhiêu tín chỉ?", "89 tín chỉ"),
                             ("Nếu qua thêm 15 tín nữa thì sao?", "74 tín chỉ"),
                             ("Thứ hai mình học phòng nào?", "A2.302"),
@@ -656,6 +660,8 @@ def browser_check(app, mode):
                         field.press("Enter")
                         expect(page.get_by_text("Không có gì nha!")).to_be_visible()
                     if role == "student" and width > 500:
+                        # Start this independent queue test in a fresh 1.5 s burst window.
+                        time.sleep(1.6)
                         # Hold one real request while the user sends two shorter follow-ups.
                         held = []
                         sent = []

@@ -41,7 +41,6 @@ import re
 from backend.app.db.seed_20_students import generate_courses_grades, generate_weekly_schedule
 from backend.app.db.seed_student_assignments import parse_or_generate_assignments
 
-router = APIRouter(prefix="/admin", tags=["Admin Bot & Portal Studio"])
 security_scheme = HTTPBearer(auto_error=False)
 
 def get_current_admin(
@@ -65,6 +64,8 @@ def get_current_admin(
             detail="Phiên làm việc hết hạn hoặc mã xác thực (Token) không hợp lệ. Vui lòng đăng nhập lại."
         )
     
+    if payload.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Yêu cầu quyền quản trị viên.")
     user_id = payload.get("sub")
     if not user_id:
         raise HTTPException(
@@ -79,6 +80,8 @@ def get_current_admin(
             detail="Truy cập bị từ chối: Tài khoản không có quyền Quản trị viên (Admin)."
         )
     return user
+
+router = APIRouter(prefix="/admin", tags=["Admin Bot & Portal Studio"], dependencies=[Depends(get_current_admin)])
 
 # Configuration Bot
 bot_config = {
@@ -333,43 +336,6 @@ async def get_student_detail(
     student = db.query(StudentProfile).filter(StudentProfile.mssv == mssv).first()
     if not student:
         raise HTTPException(status_code=404, detail="Không tìm thấy sinh viên.")
-
-    # Đảm bảo bảng điểm và lịch học luôn có dữ liệu chi tiết
-    needs_commit = False
-    if not student.semesters_grades:
-        student.semesters_grades = generate_courses_grades(student.gpa4 or 3.2, student.faculty or "Công nghệ thông tin")
-        needs_commit = True
-    if not student.schedule:
-        fac = student.faculty or "Công nghệ thông tin"
-        student.schedule = generate_weekly_schedule([
-            "Lập trình nâng cao & Đồ án",
-            f"Chuyên ngành {fac}",
-            "Kỹ năng nghề nghiệp & Hội nhập",
-            "Quản lý dự án & Khởi nghiệp"
-        ])
-        needs_commit = True
-    if not student.registered_courses:
-        fac = student.faculty or "Công nghệ thông tin"
-        student.registered_courses = [
-            "Lập trình nâng cao (3 TC)",
-            f"Chuyên ngành {fac} (3 TC)",
-            "Kỹ năng nghề nghiệp (2 TC)",
-            "Quản lý dự án (3 TC)"
-        ]
-        needs_commit = True
-    if not student.upcoming_courses:
-        student.upcoming_courses = [
-            "Thực tập tốt nghiệp doanh nghiệp",
-            "Khóa luận / Đồ án tốt nghiệp"
-        ]
-        needs_commit = True
-
-    if needs_commit:
-        try:
-            db.commit()
-            db.refresh(student)
-        except Exception:
-            db.rollback()
 
     asms = parse_or_generate_assignments(student)
 

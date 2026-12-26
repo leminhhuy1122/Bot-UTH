@@ -42,6 +42,20 @@ class Answer:
 
 
 def social(q):
+    if re.fullmatch(r"(?:ok |da |vang )?cam on (?:bot |ban |em )?(?:nhieu |nha |nhe )*de (?:minh|toi|em) .+", q):
+        return Answer("GREETING", "Không có gì nhé. Chúc bạn ôn tập thuận lợi!" if "on thi" in q else "Không có gì nhé!")
+    if re.search(r"\bcam on\b", q) and re.search(r"tra loi co tam|yen tam roi|giup ich|de hieu qua", q) and not re.search(r"hoi them|nhung|cho hoi|con .* thi sao", q):
+        return Answer("GREETING", "Không có gì nha!")
+    if re.search(r"di ngu (day|thoi)|mai noi chuyen tiep", q):
+        return Answer("GREETING", "Chúc bạn ngủ ngon. Hẹn gặp lại bạn ngày mai nhé!")
+    if re.search(r"lam phien (ban|bot)|hoi hoi nhieu", q):
+        return Answer("GREETING", "Bạn cứ hỏi thoải mái nhé, mình vẫn đang nghe đây.")
+    if re.search(r"sap thi|chua on", q) and re.search(r"lo qua|ap luc|hoang qua|so qua", q):
+        return Answer("CHITCHAT", "Sắp thi mà chưa kịp ôn thì dễ lo thật. Bạn thử dành 15 phút xem đề cương và đánh dấu phần chưa chắc nhất. Bạn thi môn gì trước, còn mấy ngày để ôn?")
+    if re.fullmatch(r"(?:(?:ok|oke|u|da|vang|co|em|minh|hieu|on|roi|chot|vay|nha|nhe) )*cam on(?: (?:ban|em|chau|bot|ad|nhieu|nhe|nha|a|lam))*", q):
+        return Answer("GREETING", "Không có gì nha!")
+    if re.search(r"\b(?:met qua|met moi|duoi qua|kiet suc|met ghe)\b", q) and not re.search(r"quy dinh|nghi hoc|bao luu|lich hoc|hoc phi", q):
+        return Answer("GREETING", "Nghe có vẻ hôm nay bạn đã học khá nhiều rồi. Nghỉ một chút nhé. Nếu vẫn còn việc phải làm, mình có thể giúp bạn chọn việc cần làm trước.")
     if re.fullmatch(
         r"(?:xin )?chao(?: ad| ban| bot)? (?:em|minh|toi) (?:dang (?:hoc )?lop 12 )?muon tim hieu (?:ve )?(?:truong )?uth(?: a)?",
         q,
@@ -74,14 +88,14 @@ def social(q):
         r"(?:xin chao|chao|hello|hi)(?: ban| bot| ad| uth)?(?: a| nhe)?", q
     ):
         return Answer(
-            "GREETING", "Chào bạn! Mình là UTH Assistant. Bạn muốn hỏi gì về trường?"
+            "GREETING", "Chào bạn! Mình là UTH Assistant. Hôm nay mình giúp gì được cho bạn?"
         )
     if re.search(
         r"\b(ho tro|giup|lam|tu van) (?:duoc )?(?:nhung )?gi\b", q
     ) and re.search(r"\b(bot|ban|tro ly)\b", q):
         return Answer(
             "GREETING",
-            "Mình là UTH Assistant. Mình có thể giúp bạn tìm hiểu tuyển sinh, học phí, quy chế và các cơ sở UTH. Khi đăng nhập, bạn còn tra được điểm, lịch học và bài tập của mình.",
+            "Mình là UTH Assistant. Bạn có thể hỏi về tuyển sinh, học phí, quy chế và các cơ sở UTH, hoặc nhờ mình giải thích kiến thức, xem ngày giờ và tính nhanh. Khi đăng nhập, bạn còn tra được điểm, lịch học và bài tập của mình.",
         )
     if re.fullmatch(
         r"(?:(?:ok|oke|cam on|thank you|thanks|thank|thank you so much|da|vang|chao|xin chao|nhe|nha|ban|ad|bot|rat|nhieu|a|minh|roi|hieu|duoc|da ro|lam|nhiu|em|tui|toi|qua|nha bot) *)+",
@@ -98,11 +112,6 @@ def social(q):
         return Answer("GREETING", "Hẹn gặp lại bạn nhé!")
     if re.fullmatch(r"(?:bot|ad|ban|tro ly|uth) oi|alo(?: bot)?", q):
         return Answer("GREETING", "Mình đây, bạn cần mình giúp gì?")
-    if re.search(r"(ke|viet|lam) .*chuyen cuoi", q):
-        return Answer(
-            "OFF_TOPIC_BLOCKED",
-            "Mình chỉ hỗ trợ thông tin và học vụ UTH. Bạn có thể hỏi mình về trường, lịch học hoặc học phí nhé.",
-        )
     return None
 
 
@@ -279,7 +288,7 @@ def coursework(q, previous, last_reply, student, parent):
         r"(nop chua|nop roi|vua nop|kiem tra lai|da nop chua|nop xong|nop thanh cong)",
         q,
     )
-    if status and not re.search(r"bai (?:tap )?nao .*nop roi", q):
+    if status and not re.search(r"bai (?:tap )?nao .*nop (?:roi|xong)", q):
         refs = q + " " + previous
         if "kiem tra lai" in q or "vua nop" in q or "nop roi" in q:
             refs += " " + last_reply
@@ -403,6 +412,12 @@ def coursework(q, previous, last_reply, student, parent):
             "ASSIGNMENTS",
             "Có bài chưa rõ hạn nên mình chưa thể xác định chính xác thứ tự. Bạn kiểm tra Elearning nhé.",
         )
+    if re.search(r"het han truoc|den han truoc|han som nhat", q):
+        earliest = min(_deadline(a) for a in pending)
+        first = [a for a in pending if _deadline(a) == earliest]
+        titles = " và ".join(f"**{a['title']}** ({a.get('courseCode') or a.get('courseName') or 'chưa rõ môn'})" for a in first)
+        late = " Đã quá hạn." if _days(first[0]) < 0 else ""
+        return Answer("ASSIGNMENTS", f"Bài có hạn sớm nhất là {titles}, hạn **{earliest}**.{late}")
     if any(_days(a) < 0 for a in pending):
         late = [a for a in pending if _days(a) < 0]
         upcoming = [a for a in pending if _days(a) >= 0]
@@ -911,7 +926,7 @@ def study(q, previous, student, parent):
         if re.search(r"\bnganh\b", q) and "nganh do" not in q:
             fields.append("ngành **" + student["major"] + "**")
         if re.search(r"\bkhoa\b", q) and not re.search(
-            r"khoa tuyen|khoa nhap hoc|khoa tot nghiep", q
+            r"khoa tuyen|khoa nhap hoc|khoa tot nghiep|khoa cua|khoa tai khoan|khoa portal|khoa the", q
         ):
             fields.append("khoa **" + student["faculty"] + "**")
         if fields:
@@ -1089,19 +1104,22 @@ def _scholarship(student):
     return Answer("SCHOLARSHIP", ". ".join(parts) + ".")
 
 
-def _other_fees(student):
+def _other_fees(student, parent):
     fees = student.get("otherFees") or []
     if not fees:
         return Answer(
             "TUITION", "Mình chưa có dữ liệu các khoản học phí khác của kỳ này."
         )
     paid = sum(f.get("status") == "Đã nộp" for f in fees)
-    lines = [f"Học phí khác của {student['name']} đã nộp **{paid}/{len(fees)} khoản**."]
+    owner = ("Cháu " if parent else "") + student["name"]
+    lines = [f"{owner} đã nộp **{paid}/{len(fees)} khoản** phí khác."]
     if paid < len(fees):
         lines.append(f"Còn **{len(fees) - paid}/{len(fees)} khoản** chưa nộp.")
     for item in fees:
+        amount = item.get("amount")
+        price = f" · {amount:,.0f} VNĐ" if isinstance(amount, (int, float)) else ""
         lines.append(
-            f"- {item.get('code', '')} · {item.get('name', '')} — {item.get('status') or 'chưa rõ trạng thái'}"
+            f"- {item.get('code', '')} · {item.get('name', '')} — {item.get('status') or 'chưa rõ trạng thái'}{price}"
         )
     return Answer("TUITION", "\n".join(lines))
 
@@ -1154,10 +1172,12 @@ def _deferred_facts(q, student):
     return None
 
 
-def _failed_courses(student):
+def _failed_courses(student, current=False):
     courses = student.get("coursesDetail") or []
+    if current and courses:
+        courses = [c for c in courses if c.get("semester") == courses[0].get("semester")]
     failed = [
-        c["name"]
+        f"{c['name']} ({c.get('code', '')}, {c.get('score10', '—')}/10, {c.get('scoreLetter', 'chưa đạt')})"
         for c in courses
         if c.get("status") == "Chưa đạt" or c.get("scoreLetter") == "F"
     ]
@@ -1193,7 +1213,7 @@ def _multiple(q, previous, last_reply, student, parent):
     ):
         return None
     parts = re.split(
-        r"\b(?:va|kem|lan|voi ca|voi(?= (?:tin chi|diem|gpa|cpa|hoc phi|cong no|tien hoc|bai tap|lich hoc|hoc bong)))\b",
+        r"\b(?:va|kem|lan|voi ca|voi(?= (?:so tin chi|tin chi|diem|gpa|cpa|hoc phi|cong no|tien hoc|bai tap|lich hoc|hoc bong)))\b",
         q,
     )
     if len(parts) < 2 or len(parts) > 3:
@@ -1208,7 +1228,7 @@ def _multiple(q, previous, last_reply, student, parent):
         elif re.search(r"\b(hoc may buoi|lich hoc|thoi khoa bieu)\b", part):
             answers.append(timetable(part, previous, last_reply, student, parent))
         elif "phi khac" in part and "cong no" in q:
-            answers.append(_other_fees(student))
+            answers.append(_other_fees(student, parent))
         elif re.search(MONEY, part):
             answers.append(
                 Answer(
@@ -1443,8 +1463,60 @@ def _credit_plan(q, previous, student, kb):
     )
 
 
+def profile_details(q, student, raw=""):
+    if not student or re.search(WORK, q) or re.search(r"thong tin ca nhan|tieng anh chuyen nganh|diem mon|giang vien|co van|thay |phong |lien he|dang ky|cap lai|thay doi|cap nhat|thu tuc|lop hoc phan|tuyen sinh|hoc phi|lich hoc|hoc bong|dieu kien", q):
+        return None
+    fields = []
+    def add(key, label):
+        value = student.get(key)
+        if key == "phone" and value:
+            value = "•••• " + re.sub(r"\D", "", str(value))[-4:]
+        fields.append(f"{label}: **{value or 'chưa có dữ liệu'}**")
+    if re.search(r"\b(minh|toi|em|chau|con|dang luu|truong cap|cua tui)\b", q):
+        if re.search(r"\b(email|mail)\b", q):
+            add("email", "Email")
+        if re.search(r"\b(so dien thoai|sdt)\b", q):
+            add("phone", "Số điện thoại")
+        if "gioi tinh" in q:
+            add("gender", "Giới tính")
+        if "ngay sinh" in q:
+            add("birthDate", "Ngày sinh")
+        if "que quan" in q or "noi sinh" in q or ("gioi tinh" in q and "ngay sinh" in q):
+            add("birthPlace", "Nơi sinh ghi trong hồ sơ")
+        if re.search(r"cau lac bo|\bclb\b|ngoai khoa", q):
+            add("extracurricular", "Hoạt động ngoại khóa")
+        if re.search(r"khen thuong|thanh tich", q):
+            add("awards", "Thành tích")
+        if "chuyen nganh" in q:
+            add("specialization", "Chuyên ngành")
+        if re.search(r"\bkhoa (may|nam nao|tuyen sinh|nhap hoc)\b", q) or re.search(r"\b(?:khoá|khóa) nào", raw.lower()):
+            add("cohort", "Khóa")
+        if fields and "nganh" in q and "chuyen nganh" not in q:
+            add("major", "Ngành")
+        if fields and "lop" in q:
+            add("classId", "Lớp")
+    if fields:
+        return Answer("IDENTITY", "\n".join([student["name"], *fields]))
+
+
 def _focused_facts(q, student, kb, parent):
     """Resolve a specific request before a broad match on 'lớp', 'ngành' or 'điểm'."""
+    if "kham suc khoe" in q and re.search(r"ket qua|binh thuong", q):
+        return Answer("UNAVAILABLE", "Mình chưa có kết quả khám sức khỏe cá nhân. Bạn liên hệ bộ phận y tế trường để xem kết quả nhé.")
+    if re.search(r"co van hoc tap|cvht", q) and re.search(r"dien thoai|sdt|email", q):
+        return Answer("UNAVAILABLE", "Mình chưa có thông tin liên hệ của cố vấn học tập. Văn phòng khoa có thể giúp kết nối với cố vấn của lớp.")
+    if re.search("canh cao hoc vu|canh bao hoc (vu|tap)", q) and re.search(r"\b(diem f|mon f|rot mon|no mon)\b", q):
+        return Answer("GRADES", "Chỉ biết có môn điểm F thì chưa thể kết luận có bị cảnh báo học vụ hay không. Bạn kiểm tra thông báo học vụ trên cổng sinh viên và trao đổi với cố vấn về kế hoạch học lại nhé.")
+    if "hoc phi" in q and re.search(r"qua han|tre han|chua dong|no hoc phi", q) and re.search(r"xu ly|hau qua|khoa portal|cam thi|bi gi", q):
+        for doc in kb:
+            if "Khóa trang cá nhân (Portal)" in doc.get("answer", ""):
+                note = " Tài liệu này không xác nhận việc cấm thi." if "cam thi" in q else ""
+                return Answer("TUITION", "Nếu quá hạn đóng học phí, sinh viên có thể bị khóa Portal, trừ điểm rèn luyện và bị hủy tên khỏi lớp thực hành hoặc HKDN." + note, (doc["question"],))
+    if student and re.search(r"\bbhyt\b|bao hiem y te", q) and re.search(r"no .*hoc phi|no hoc phi|phi .*khac|cong no", q):
+        fees = _other_fees(student, parent)
+        if re.search("hoc phi|cong no", q):
+            return Answer("TUITION", f"Công nợ học phí hiện là **{student['debtAmount']:,.0f} VNĐ**.\n" + fees.text)
+        return fees
     if "hop phu huynh" in q:
         return Answer(
             "UNAVAILABLE",
@@ -1452,7 +1524,7 @@ def _focused_facts(q, student, kb, parent):
         )
     if (
         student
-        and re.search(r"diem danh|vang mat|nghi hoc", q)
+        and re.search(r"diem danh|vang mat|nghi hoc|cup hoc|di hoc day du", q)
         and re.search(r"buoi nao|vang may|tren lop|vang bao nhieu|da nghi", q)
         and "thi" not in q
     ):
@@ -1465,23 +1537,6 @@ def _focused_facts(q, student, kb, parent):
             "REGISTRATION",
             "Mình chưa thấy hướng dẫn xác nhận có thể chuyển lớp học phần trực tuyến. Bạn hỏi Phòng Đào tạo về lớp muốn chuyển và thời hạn điều chỉnh trước khi hủy lớp hiện tại nhé.",
         )
-    if (
-        student
-        and re.search(r"\b(?:chau|con|minh|em|toi) (?:dang )?hoc (?:o |tai )?co so", q)
-        and not re.search(DAY, q)
-        and not re.search(r"phong|tuan nay|mon ", q)
-    ):
-        locations = list(
-            dict.fromkeys(
-                r["campus"] for r in student.get("schedule") or [] if r.get("campus")
-            )
-        )
-        if locations:
-            who = "cháu" if parent else "bạn"
-            return Answer(
-                "SCHEDULE",
-                f"Theo thời khóa biểu, {who} học tại " + " và ".join(locations) + ".",
-            )
     if (
         student
         and re.search(r"mon (?:bi )?(?:rot|chua dat|no)", q)
@@ -1508,7 +1563,7 @@ def _focused_facts(q, student, kb, parent):
             f"diem mon {norm(failed[0]['code'])} {parts}", student, parent
         )
     if (
-        re.search(r"\b(?:diem f|mon f|rot mon)\b", q)
+        re.search(r"\b(?:diem f|mon f|rot mon|bi rot)\b", q)
         and "hoc lai" in q
         and not re.search(r"hoc phi|bao nhieu tien|cai thien", q)
     ):
@@ -1524,16 +1579,27 @@ def _focused_facts(q, student, kb, parent):
     if (
         "cpa" in q
         and "xuat sac" in q
-        and re.search(r"can|quy dinh|may cham|bao nhieu", q)
+        and re.search(r"can|quy dinh|may cham|bao nhieu|du chuan|du dieu kien", q)
     ):
         for doc in kb:
             found = re.search(
                 r"Từ (\d\.\d+) đến (\d\.\d+): Xếp loại Xuất sắc", doc.get("answer", "")
             )
             if found:
+                current = ""
+                if student and student.get("cpa4") is not None and re.search(
+                    r"\b(?:du|them|con thieu|can tang|can nang|cach muc)\b", q
+                ):
+                    cpa = float(student["cpa4"])
+                    gap = float(found[1]) - cpa
+                    current = f"CPA hiện tại là **{cpa:.2f}/4.00**"
+                    if gap > 0:
+                        current += f", cần tăng thêm **{gap:.2f} điểm** để đạt ngưỡng Xuất sắc. "
+                    else:
+                        current += ", đã đạt ngưỡng điểm Xuất sắc. "
                 return Answer(
                     "GPA",
-                    f"Xếp loại học lực Xuất sắc cần CPA từ **{found[1]} đến {found[2]}** theo thang 4. Nếu xét danh hiệu sinh viên Xuất sắc trong kỳ, trường còn xét điểm rèn luyện từ 90/100 và không có môn điểm F.",
+                    current + f"Xếp loại học lực Xuất sắc cần CPA từ **{found[1]} đến {found[2]}** theo thang 4. Nếu xét danh hiệu sinh viên Xuất sắc trong kỳ, trường còn xét điểm rèn luyện từ 90/100 và không có môn điểm F.",
                     (doc["question"],),
                 )
     if (
@@ -1579,7 +1645,7 @@ def _focused_facts(q, student, kb, parent):
                         (doc["question"],),
                     )
     if re.search(r"ky tuc xa|\bktx\b", q) and re.search(
-        r"gia|bao nhieu tien|tien phong|chi phi", q
+        r"gia|bao nhieu tien|tien phong|chi phi|may lanh|dieu hoa|trieu|thu dung", q
     ):
         for doc in kb:
             if "KTX Cơ sở 2 & Cơ sở 3" in doc.get("answer", ""):
@@ -1610,10 +1676,435 @@ def _calendar_query(text):
     return q
 
 
+def _campus_summary(q, rows, notice, parent):
+    """Use actual campuses and weekdays, even if the suggested campus is wrong."""
+    groups = {}
+    for row in rows:
+        if row.get("campus"):
+            groups.setdefault(row["campus"], set()).add(row.get("day"))
+    if not groups:
+        return Answer("SCHEDULE", notice.strip() or "Mình chưa thấy cơ sở học trong thời khóa biểu.")
+    target = re.search(r"\bco so \d+\b", q)
+    districts = re.findall(r"\b(?:quan \d+|binh thanh|thu duc)\b", q)
+    confirmed = ""
+    if target and "dung khong" in q and " hay " not in q:
+        terms = [target[0], *districts]
+        if any(all(f" {term} " in f" {norm(place)} " for term in terms) for place in groups):
+            confirmed = "Đúng ạ. " if parent else "Đúng rồi. "
+    show_days = len(groups) > 1 or re.search(r"\b(?:ngay|thu|hom) nao\b|nhung ngay|may ngay", q)
+    descriptions = []
+    for place, days in groups.items():
+        labels = [label for key, label in LABEL.items() if key in days]
+        if show_days and labels:
+            place += " vào " + ", ".join(labels)
+        descriptions.append(place)
+    who = "cháu" if parent else "bạn"
+    source = "lịch gần nhất" if "gần nhất" in notice else "thời khóa biểu"
+    reply = confirmed + f"Theo {source}, {who} học tại " + " và ".join(descriptions) + "."
+    if notice:
+        reply += "\n" + notice.strip()
+    return Answer("SCHEDULE", reply)
+
+
+def _filter_grades(raw, q, courses):
+    """Select semester first, then exclusions, threshold and extrema (including ties)."""
+    if not re.search(r"\bmon\b", q) or re.search(r"bai tap|hoc bong|quy dinh|gpa|cpa|tin chi|dieu kien|chuyen can|giua ky|cuoi ky", q):
+        return None
+    threshold = re.search(r"\b(duoi|tren|tu|it nhat)\s+(\d+(?:[.,]\d+)?)\b", remove_accents(raw.lower()))
+    count = re.search(r"(bao nhieu|may) mon", q) and re.search(r"da hoc qua|da qua|da dat", q)
+    extreme = re.search(r"diem (cao|thap) nhat", re.sub(r"(cao|thap) diem nhat", r"diem \1 nhat", q))
+    term = re.search(r"\b(?:hk|hoc ky) *([123])\b(?: (?:nam hoc )?(\d{4})(?: \d{4})?)?", q)
+    if not (count or (threshold and re.search(r"diem|dat tu|tro len", q)) or (extreme and (term or "ky truoc" in q))):
+        return None
+    terms = list(dict.fromkeys(c.get("semester") for c in courses if c.get("semester")))
+    chosen = None
+    if term:
+        pattern = r"\b(?:hk|hoc ky) *" + term[1] + r"\b"
+        if term[2]:
+            pattern += r"(?: nam hoc)? " + term[2] + r"\b"
+        chosen = next((t for t in terms if re.search(pattern, norm(t))), None)
+    elif "ky truoc" in q or "ky nay" in q:
+        index = int("ky truoc" in q)
+        chosen = terms[index] if index < len(terms) else None
+    if term or "ky truoc" in q or "ky nay" in q:
+        if not chosen:
+            return Answer("GRADES", "Mình chưa có bảng điểm học kỳ bạn hỏi.")
+        courses = [c for c in courses if c.get("semester") == chosen]
+    if not courses:
+        return Answer("GRADES", "Mình chưa có dữ liệu điểm để đối chiếu.")
+    excluded = re.search(r"(?:ngoai|tru) mon (.+?)(?: ra | thi | ky nay | con |$)", q)
+    if excluded:
+        skip = _match_subject(excluded[1], courses, "name", "code")
+        if len(skip) != 1:
+            return Answer("CLARIFY", "Bạn cho mình mã môn muốn loại khỏi danh sách nhé.")
+        courses = [c for c in courses if c not in skip]
+    scope = chosen or "Bảng điểm hiện tại"
+    if count and not threshold:
+        passed = {c.get("code") or c["name"] for c in courses if c.get("status") == "Đạt" and c.get("scoreLetter") != "F"}
+        return Answer("GRADES", f"{scope} ghi nhận **{len(passed)} môn** đã đạt.")
+    rows = [c for c in courses if isinstance(c.get("score10"), (int, float))]
+    if threshold:
+        value = float(threshold[2].replace(",", "."))
+        if not 0 <= value <= 10:
+            return Answer("CLARIFY", "Bạn muốn lọc theo mốc nào trên thang điểm 10?")
+        if threshold[1] == "duoi":
+            rows = [c for c in rows if c["score10"] < value]
+        elif threshold[1] == "tren":
+            rows = [c for c in rows if c["score10"] > value]
+        else:
+            rows = [c for c in rows if c["score10"] >= value]
+    if extreme and rows:
+        best = (max if extreme[1] == "cao" else min)(c["score10"] for c in rows)
+        rows = [c for c in rows if c["score10"] == best]
+    if not rows:
+        return Answer("GRADES", f"{scope} chưa ghi nhận môn nào thỏa điều kiện này.")
+    return Answer("GRADES", f"{scope} có **{len(rows)} môn** phù hợp.\n" + "\n".join(
+        f"- {c['name']} ({c['code']}) · **{c['score10']}/10**" for c in rows
+    ))
+
+
+def _payment_question(q, student, parent):
+    if "phi khac" in q and re.search(r"\btong\b|cong lai|tra het|con du|du hay thieu", q):
+        fees = student.get("otherFees") or []
+        if not fees or any(f.get("debtAmount") is None for f in fees):
+            return Answer("TUITION", "Mình chưa có đủ số dư từng khoản phí khác để cộng chính xác.")
+        outstanding = [f for f in fees if f["debtAmount"] > 0]
+        extra = sum(f["debtAmount"] for f in outstanding)
+        if not re.search(MONEY, q):
+            return Answer("TUITION", f"Tổng {len(outstanding)} khoản phí khác chưa đóng là **{extra:,.0f} VNĐ**.\n" + _other_fees(student, parent).text)
+        if student.get("debtAmount") is None:
+            return Answer("TUITION", "Mình chưa có số dư học phí để tính tổng.")
+        if not re.search(r"\b\d+ (?:trieu|tr|nghin|k)\b", q):
+            return Answer("TUITION", f"Tổng còn nợ **{student['debtAmount'] + extra:,.0f} VNĐ**, gồm học phí {student['debtAmount']:,.0f} VNĐ và phí khác {extra:,.0f} VNĐ.")
+    if re.search(MONEY, q) and "phan tram" in q and re.search(r"da (?:dong|nop)|dong duoc|nop duoc", q):
+        total, paid = student.get("amountToPay"), student.get("paidAmount")
+        if not total or paid is None:
+            return Answer("TUITION", "Mình chưa có số tiền phải đóng để tính tỷ lệ.")
+        return Answer("TUITION", f"Đã đóng **{paid / total:.1%}** học phí kỳ này ({paid:,.0f} trên {total:,.0f} VNĐ).")
+    if "hoc phi" in q and re.search("ngay may|ngay nao|hom nao|lich su", q) and re.search("dong qua|da dong|da nop|thanh toan qua", q):
+        paid = student.get("paidAmount")
+        if not paid:
+            return Answer("TUITION", "Cổng chưa ghi nhận khoản thanh toán học phí kỳ này.")
+        method = student.get("paymentMethod") or "chưa rõ phương thức"
+        date = student.get("paymentDate") or "chưa rõ ngày"
+        return Answer("TUITION", f"Cổng ghi nhận đã đóng **{paid:,.0f} VNĐ** học phí kỳ này. Giao dịch ghi trong hồ sơ: **{date}** · {method}.")
+    if "hoc phi" in q and re.search("bhyt|bao hiem y te", q) and re.search(r"tong cong|cong lai|ca hai|tong tien", q):
+        fees = [f for f in student.get("otherFees") or [] if str(f.get("code", "")).upper().startswith("BHYT")]
+        debt = student.get("debtAmount")
+        if not fees or debt is None or any(f.get("debtAmount") is None for f in fees):
+            return Answer("TUITION", "Mình chưa có đủ số dư học phí và BHYT để cộng chính xác.")
+        insurance = sum(f["debtAmount"] for f in fees)
+        return Answer("TUITION", f"Riêng hai khoản này còn **{debt + insurance:,.0f} VNĐ**, gồm {debt:,.0f} VNĐ học phí và {insurance:,.0f} VNĐ BHYT. Bạn đối chiếu số dư trên cổng trước khi chuyển nhé.")
+    if re.search(r"no (?:\d+ |may )?khoan", q) and re.search("dong tien|da dong|da nop", q):
+        return Answer("TUITION", "Cổng theo dõi học phí và các khoản khác riêng. " + _other_fees(student, parent).text)
+
+
+def _reason_about_records(raw, q, student, history, parent):
+    """Compare and filter authenticated records. Prior turns can select a course only."""
+    courses = student.get("coursesDetail") or []
+    filtered = _filter_grades(raw, q, courses) or _payment_question(q, student, parent)
+    if filtered:
+        return filtered
+    if "hoc he" in q and re.search("dai tra|chat luong cao|he gi|he nao", q) and not re.search("hoc phi|tin chi|tuyen sinh|nen chon", q):
+        return Answer("IDENTITY", f"Hệ đào tạo ghi trong hồ sơ của {student['name']} là **{student.get('trainingType') or 'chưa cập nhật'}**.")
+    if "nam may" in q and "tot nghiep" in q:
+        cohort = student.get("cohort")
+        acc, req = student.get("accumulatedCredits"), student.get("requiredCredits")
+        if cohort and acc is not None and req:
+            now = now_vn()
+            year = now.year - int(cohort) + int(now.month >= 9) if str(cohort).isdigit() else 0
+            estimate = f", khoảng năm thứ {year} nếu học liên tục" if year > 0 else ""
+            who = "Cháu" if parent else "Bạn"
+            return Answer("CREDITS", f"{who} thuộc khóa **{cohort}**{estimate}. Đã tích lũy **{acc:g}/{req:g} tín chỉ**, còn thiếu **{max(0, req-acc):g} tín chỉ**. Chưa thể chốt ngày tốt nghiệp vì còn phụ thuộc tiến độ học và chuẩn đầu ra.")
+    if parent and re.search("huong dan|cach xem|lam sao", q) and "xem diem" in q and "mon" not in q:
+        return Answer("GPA", f"Anh chị mở Cổng phụ huynh, chọn Tra cứu kết quả học tập rồi mở Bảng Điểm Chi Tiết và chọn học kỳ. GPA học kỳ của cháu hiện là **{student['gpa4']}/4.00**, CPA tích lũy là **{student['cpa4']}/4.00**.")
+    if "hoc phi" in q and re.search(r"\bdu (?:khong|chua)|thieu bao nhieu", q):
+        amount = re.search(r"\b(\d{1,4}(?:[.,]\d{1,3})?)\s*(triệu|trieu|tr|nghìn|nghin|k)\b", raw.lower())
+        if amount and student.get("debtAmount") is not None:
+            scale = 1000000 if amount[2].startswith("tr") else 1000
+            wallet = round(float(amount[1].replace(",", ".")) * scale)
+            debt = student["debtAmount"]
+            if "phi khac" in q:
+                fees = student.get("otherFees") or []
+                if not fees or any(f.get("debtAmount") is None for f in fees):
+                    return Answer("TUITION", "Chưa đủ số dư các khoản phí khác để tính phần còn lại.")
+                extra = sum(f["debtAmount"] for f in fees)
+                delta = wallet - debt - extra
+                balance = f"còn dư **{delta:,.0f} VNĐ**" if delta >= 0 else f"còn thiếu **{-delta:,.0f} VNĐ**"
+                return Answer("TUITION", f"Với {wallet:,.0f} VNĐ, bạn {balance}. Tổng cần đóng **{debt + extra:,.0f} VNĐ**, gồm học phí {debt:,.0f} VNĐ và các khoản phí khác {extra:,.0f} VNĐ.")
+            delta = wallet - debt
+            result = f"còn thiếu **{-delta:,.0f} VNĐ**" if delta < 0 else f"đủ trả học phí, còn dư **{delta:,.0f} VNĐ**"
+            return Answer("TUITION", f"Với {wallet:,.0f} VNĐ, bạn {result}. Công nợ học phí hiện là {debt:,.0f} VNĐ, chưa tính các khoản khác.")
+    if re.search(r"dong (?:tien |hoc phi )?roi", q) and re.search("bao thieu|van no|van thieu", q):
+        return Answer("TUITION", f"Cổng đang ghi nhận đã đóng **{student['paidAmount']:,.0f} VNĐ**, còn nợ **{student['debtAmount']:,.0f} VNĐ**. Mình chưa xác minh được giao dịch vừa rồi. Anh chị giữ biên lai và nhờ Phòng Tài vụ đối chiếu trước khi đóng thêm nhé." if parent else "Bạn giữ biên lai và nhờ Phòng Tài vụ đối chiếu giao dịch trước khi đóng thêm nhé.")
+    if "hoc phi" in q and "dong chua" in q and not re.search("hoc bong|bao hiem|bhyt|phi khac|gia han|neu |co duoc", q):
+        return Answer("TUITION", f"Đã đóng **{student['paidAmount']:,.0f} VNĐ**, còn nợ **{student['debtAmount']:,.0f} VNĐ** học phí.")
+    if "hoc bong" in q and re.search("rot mat|tach hoc bong|buon .*rot", q):
+        return Answer("SCHOLARSHIP", "Rớt một môn dễ khiến bạn hụt hẫng. Nếu có điểm F trong kỳ xét, bạn chưa đáp ứng điều kiện không có môn F của học bổng khuyến khích học tập. Học bổng khác có thể có tiêu chí riêng.")
+    if re.search(r"diem .*?(?:dinh|on|tot) khong", q) and "mon" not in q:
+        return Answer("GPA", f"GPA học kỳ của bạn là **{student['gpa4']}/4.00**. CPA tích lũy là **{student['cpa4']}/4.00**.")
+    grade = re.search(r"\bđiểm\s*([a-f][+]?)(?!\w)", raw.lower())
+    if grade and "mon nao" in q:
+        letter = grade[1].upper()
+        rows = [c for c in courses if c.get("scoreLetter") == letter]
+        if "ky nay" in q and courses:
+            rows = [c for c in rows if c["semester"] == courses[0]["semester"]]
+        values = [f"{c['name']} ({c['code']}, {c['score10']}/10)" for c in rows]
+        return Answer("GPA", f"Điểm {letter}: " + ("; ".join(values) or "chưa thấy môn nào trong bảng điểm hiện có") + ".")
+    if re.search(r"diem cao hon|tin chi hon|nhieu tin chi hon", q):
+        parts = re.split(r"\b(?:va|voi|hay|so voi)\b", q, maxsplit=1)
+        pair = [_match_subject(part, courses, "name", "code") for part in parts]
+        if len(pair) == 2 and all(len(group) == 1 for group in pair):
+            left, right = (group[0] for group in pair)
+            key, unit = ("credits", " tín chỉ") if "tin chi" in q else ("score10", "/10")
+            if left != right and all(c.get(key) is not None for c in (left, right)):
+                delta = left[key] - right[key]
+                label = "nhiều tín chỉ hơn" if key == "credits" else "cao điểm hơn"
+                result = f"{(left if delta > 0 else right)['name']} {label}" if delta else "Hai môn bằng nhau"
+                return Answer("GRADES", result + ". " + " · ".join(f"{c['name']}: {c[key]}{unit}" for c in (left, right)))
+        return Answer("CLARIFY", "Bạn cho mình mã hai học phần cần so sánh nhé.")
+    if "thu vien" in q and "mon do" in q and "diem" in q:
+        result = _course_grades("diem " + q.split("thu vien")[0], student, parent)
+        if result:
+            return Answer(result.intent, result.text + " Mình chưa có danh mục sách bắt buộc. Bạn xem đề cương môn trước khi mượn nhé.")
+    rows, notice = week_rows(student.get("schedule") or [], now_vn().date(), q)
+    if (
+        re.search(r"\b(?:chau|con|minh|em|toi|tui)\b", q)
+        and re.search(r"\bhoc (?:o |tai )?(?:co so|binh thanh|thu duc|quan 12)\b", q)
+        and not re.search(r"phong|mon |trong tuan nay|tuyen sinh|dang ky|hoc phi|may gio|ai day", q)
+        and not weekdays(q)
+    ):
+        campus = _campus_summary(q, rows, notice, parent)
+        if re.search("no tien|cong no|no hoc phi", q):
+            return Answer("SCHEDULE", campus.text + f" Công nợ học phí là **{student['debtAmount']:,.0f} VNĐ**.")
+        return campus
+    if not rows:
+        return None
+    relative = re.search(r"\b(sang|chieu|toi) (?:ngay )?(mai|mot|hom nay)\b", q)
+    if relative and re.search(r"\b(?:hoc|tiet|lop|lich hoc|len truong)\b", q) and not re.search(r"bai tap|lich thi|thi mon|hoc phi", q):
+        date = now_vn().date() + timedelta(days={"mai": 1, "mot": 2, "hom nay": 0}[relative[2]])
+        key = list(LABEL)[date.weekday()]
+        rows, notice = week_rows(student["schedule"], date, "")
+        if not rows:
+            return Answer("SCHEDULE", f"Mình chưa có lịch xác nhận cho {LABEL[key]}, ngày {date:%d/%m/%Y}. Bạn kiểm tra lại tuần học trên cổng nhé.")
+        day_rows = [r for r in rows if r["day"] == key]
+        slot = {"sang": "sáng", "chieu": "chiều", "toi": "tối"}[relative[1]]
+        matching = [r for r in day_rows if _session(r) == relative[1]]
+        prefix = f"{LABEL[key]} ({date:%d/%m/%Y})"
+        if notice:
+            prefix = f"Mình chưa có lịch xác nhận cho {prefix}. "
+            if not day_rows or not all(r.get("date") for r in day_rows):
+                return Answer("SCHEDULE", prefix + "Bạn xem lại tuần học trên cổng nhé.")
+            reference = datetime.fromisoformat(day_rows[0]["date"])
+            prefix += f"Trong lịch gần nhất, {LABEL[key]} ngày {reference:%d/%m/%Y}"
+        if any(not _session(r) for r in day_rows):
+            return Answer("SCHEDULE", prefix + " có buổi chưa xác định giờ học.")
+        detail = " · ".join(f"{r['course']} ({r['time']}, {r['room']})" for r in matching or day_rows)
+        if not matching:
+            return Answer("SCHEDULE", f"{prefix} không có lớp buổi {slot}." + (f" Lịch trong ngày: {detail}." if detail else ""))
+        return Answer("SCHEDULE", f"{prefix} có lớp buổi {slot}: {detail}.")
+    selected = []
+    if re.search(r"day som|di hoc som nhat", q) and "hoc" in q:
+        valid = [r for r in rows if re.match(r"\d\d:\d\d", r.get("time") or "")]
+        if valid:
+            first = min(r["time"][:5] for r in valid)
+            selected = [r for r in valid if r["time"].startswith(first)]
+            notice += "Buổi bắt đầu sớm nhất:\n"
+    elif re.search(r"ai dung lop|(?:ten )?giang vien day mon", q):
+        selected = _match_subject(q, rows, "course", "courseCode")
+        if not selected and re.search(r"\bcsdl\b", q):
+            selected = [r for r in rows if re.search(r"\b(?:csdl|co so du lieu)\b", norm(r["course"]))]
+        if not selected:
+            return Answer("SCHEDULE", "Mình chưa thấy môn này trong lịch để xác định giảng viên.")
+    elif re.search(r"mon (?:cua )?bai (?:do|nay)", q) and re.search(r"thu may|lich hoc|phong nao", q):
+        previous = next((norm(t["text"]) for t in reversed(history) if t["role"] == "model"), "")
+        refs = {
+            norm(a["courseCode"]) for a in student.get("assignments") or []
+            if a.get("courseCode") and a.get("title") and norm(a["title"]) in previous
+        }
+        if len(refs) == 1:
+            selected = [r for r in rows if norm(r.get("courseCode") or "") in refs]
+        if not selected:
+            return Answer("CLARIFY", "Bạn cho mình tên bài hoặc mã môn để đối chiếu lịch nhé.")
+    elif "ngoai mon" in q and "con hoc" in q:
+        skip = _match_subject(q.split(" ra ")[0], rows, "course", "courseCode")
+        if not skip:
+            return Answer("CLARIFY", "Bạn muốn loại môn nào khỏi lịch? Cho mình mã học phần nhé.")
+        selected = [r for r in rows if r not in skip]
+        if not selected:
+            return Answer("SCHEDULE", notice + "Mình chưa thấy buổi học nào khác.")
+    elif "nghi hoc" in q and "mat mon" in q:
+        selected = [r for r in rows if r["day"] in weekdays(q)]
+    elif "mon do" in q and re.search(r"thu may|phong nao|lich hoc|lich gan nhat", q) and "bai tap" not in q:
+        previous = next((norm(t["text"]) for t in reversed(history) if t["role"] == "model"), "")
+        selected = _match_subject(previous, rows, "course", "courseCode")
+        if len(selected) != 1:
+            return Answer("CLARIFY", "Bạn cho mình tên hoặc mã môn để đối chiếu thời khóa biểu nhé.")
+    elif re.search(r"(?:thay|co|giang vien) do day|mon do .*bai tap", q):
+        for turn in reversed(history[-6:]):
+            if turn["role"] != "model":
+                continue
+            found = _match_subject(norm(turn["text"]), rows, "course", "courseCode")
+            if len(found) != 1:
+                break
+            ref = found[0]
+            if "bai tap" in q:
+                # Some schedules only contain the display name. Resolve it in the
+                # signed-in student's transcript before filtering Elearning tasks.
+                code = ref.get("courseCode")
+                if not code:
+                    matches = _match_subject(norm(ref["course"]), courses, "name", "code")
+                    if len(matches) == 1:
+                        code = matches[0].get("code")
+                if not code:
+                    return Answer("CLARIFY", "Bạn gửi mã môn cần xem bài tập nhé.")
+                result = coursework(q.replace("mon do", norm(code)), "", "", student, parent)
+                if result:
+                    return Answer(result.intent, f"{ref['course']} ({code}) · " + result.text)
+            if ref.get("lecturer"):
+                others = {r["course"] for r in rows if r.get("lecturer") == ref["lecturer"] and r["course"] != ref["course"]}
+                more = "Còn dạy " + ", ".join(sorted(others)) if others else "Chưa thấy môn nào khác trong lịch này"
+                return Answer("SCHEDULE", notice + f"{ref['lecturer']} dạy {ref['course']}. {more}.")
+    if selected:
+        return Answer("SCHEDULE", notice + "\n".join(
+            f"{LABEL.get(r['day'], r['day'])} · {r['course']} · {r['time']} · {r['room']} · {r.get('campus') or ''} · {r.get('lecturer') or ''}" for r in selected
+        ))
+
+
+def _introduction(q, previous, role, student):
+    """Resolve who is being introduced before matching documents about introductions."""
+    q = re.sub(r"^(?:(?:xin chao|chao|hello|ban oi|bot oi|bot|ad|hay|ban hay|ban co the|thu|cho hoi) )+", "", q)
+    q = re.sub(r"(?: (?:di|nhe|nha|a|voi|duoc khong|duoc ko|xem|nao|vay|nhi|thu|coi|giup minh))+$", "", q)
+    if re.fullmatch(r"(?:tu )?gioi thieu(?: doi chut| so qua)?(?: ve)?(?: ban than)?(?: ban| bot| tro ly| chinh ban)?|ban la ai", q):
+        return Answer("GREETING", "Mình là **UTH Assistant**. Mình giúp bạn tra cứu thông tin UTH, giải thích kiến thức và lên kế hoạch học tập.")
+
+    list_fields = "ho so" in q and "thong tin gi" in q
+    q = re.sub(r" (?:trong he thong|(?:hien )?co (?:nhung )?thong tin gi)$", "", q)
+    q = re.sub(r"^gioi thieu (?:so luoc |ngan gon )?(?:thong tin )?ho so ", "ho so ", q)
+    if q.startswith("gioi thieu "):
+        q = re.sub(r" (?:nganh|lop|co so hoc)(?: (?:nganh|lop|co so hoc))*$", "", q)
+        q = q.replace("gioi thieu so ve ", "gioi thieu ve ")
+    person = r"(?:(?:chinh |ban than )?(?:toi|minh|tui|to|em|tao|chau|con)(?: nha (?:toi|minh)| cua (?:toi|minh))?)"
+    about = (
+        r"(?:gioi thieu|ke|noi|mo ta|tom tat|nhan xet)(?: ngan gon| doi chut| so qua| mot chut)?(?: ve)? "
+        + person + r"|(?:ban |bot |co )?(?:co )?(?:biet|nho|hieu) (?:nhung )?gi ve " + person
+        + r"|(?:ban |bot )?(?:co )?(?:biet |nho )?" + person + r" (?:la ai|ten (?:la )?gi)(?: khong)?"
+        + r"|(?:cho (?:toi|minh|em) )?(?:xem )?(?:tom tat )?(?:ho so|thong tin)(?: ca nhan| co ban)? (?:cua )?" + person
+    )
+    draft = r"(?:(?:viet|soan)(?: giup| cho)?(?: toi| minh| em)? )?(?:mot |1 )?(?:doan |loi |bai )(?:tu )?gioi thieu (?:ban than|ve " + person + ")"
+    wants_draft = re.fullmatch(draft, q)
+    if not (wants_draft or re.fullmatch(about, q) or (
+        re.fullmatch(r"(?:the |vay )?con " + person + r"(?: thi sao)?", q)
+        and re.search(r"gioi thieu|ban la ai|ban ten gi", previous)
+        and not re.search(r"giay|thuc tap|truong|nganh", previous)
+    )):
+        return None
+    if role == "guest" or not student:
+        if wants_draft:
+            return Answer("CLARIFY", "Bạn muốn giới thiệu trong lớp hay khi phỏng vấn? Cho mình biết tên gọi, ngành học và một sở thích để mình viết cho tự nhiên nhé.")
+        return Answer("IDENTITY", "Mình chưa biết bạn là ai. Bạn có thể cho mình biết tên gọi hoặc đăng nhập để mình xem hồ sơ sinh viên của bạn.")
+    name = student.get("name")
+    if not name:
+        return Answer("IDENTITY", "Mình chưa đọc được tên trong hồ sơ sinh viên. Bạn thử tải lại trang nhé.")
+    if re.search(r"\bten (?:la )?gi\b", q):
+        return Answer("IDENTITY", f"{'Cháu' if role == 'parent' else 'Bạn'} tên là **{name}**.")
+    label = "Cháu" if role == "parent" else "Bạn"
+    intro = f"{label} là **{name}**"
+    if wants_draft:
+        intro = f"Xin chào mọi người! Mình là **{name}**"
+    major, group, cohort = (student.get(k) for k in ("major", "classId", "cohort"))
+    if major:
+        intro += f", đang học ngành **{major}** tại UTH"
+    if group:
+        intro += f", lớp **{group}**"
+    if cohort:
+        intro += f", khóa {cohort}"
+    locations = dict.fromkeys(r["campus"] for r in student.get("schedule") or [] if r.get("campus"))
+    intro += "."
+    if locations and not wants_draft:
+        intro += " Theo thời khóa biểu, địa điểm học là " + " và ".join(locations) + "."
+    if wants_draft:
+        intro += " Rất vui được làm quen và học hỏi cùng mọi người!"
+    elif student.get("specialization") and student["specialization"] != major:
+        intro += f" Chuyên ngành của {'cháu' if role == 'parent' else 'bạn'} là **{student['specialization']}**."
+    if list_fields:
+        intro += " Bạn cũng có thể hỏi riêng về email, ngày sinh, GPA, CPA, tín chỉ hoặc câu lạc bộ."
+    return Answer("IDENTITY", intro)
+
+
+def active_request(query):
+    """Keep the requested clause after an explicit cancellation, after security checks."""
+    parts = re.split(r"[;!?]+|(?<!\d)[,.]|[,.](?!\d)|\s+(?=chỉ (?:hỏi|nhắc|xem|cần|cho)\b)", query, flags=re.I)
+    for i in range(len(parts) - 1, 0, -1):
+        before = norm(" ".join(parts[:i]))
+        rest = " ".join(parts[i:]).strip()
+        if re.search(r"\b(?:khong can|khong hoi|nho roi|biet roi|bo qua|dung gui|khong phai hoi)\b", before) and re.match(
+            r"^(?:chi (?:hoi|nhac|xem|can|cho)|cho (?:minh |toi |em )?hoi)\b", norm(rest)
+        ):
+            return rest
+    return query
+
+
+def _unsupported_claim(q):
+    """A related FAQ alone cannot establish a proposed price, exception or benefit."""
+    if "nganh" in q and re.search(r"\b(?:bac si|y khoa|duoc hoc|y duoc)\b", q):
+        return "Mình chưa thấy ngành Y hoặc Dược trong danh mục đào tạo UTH hiện có nên chưa thể xác nhận tuyển sinh hay học phí của các ngành này. Bạn kiểm tra đề án tuyển sinh năm cần tra nhé."
+    if re.search("tra sach|thu vien|muon sach", q) and "phat" in q and re.search("bao nhieu|moi ngay|mot ngay|muc phat", q):
+        return "Tài liệu thư viện có nhắc đến phạt trả sách trễ hạn nhưng chưa ghi mức tiền phạt cụ thể mỗi ngày. Bạn hỏi quầy mượn trả để biết số tiền áp dụng nhé."
+    if re.search(r"ren luyen|\bdrl\b", q) and "tin chi" in q and re.search("quy doi|doi thanh|tru bot|thay the", q):
+        return "Mình chưa thấy quy định cho phép quy đổi điểm rèn luyện thành tín chỉ. Bạn đừng trừ số tín chỉ cần tích lũy khi chưa có xác nhận của Phòng Đào tạo nhé."
+    if "vay" in q.split() and re.search("lai suat|quy truong|vay truc tiep tu truong", q) and "giay xac nhan" not in q:
+        return "Mình chưa có tài liệu xác nhận gói vay trực tiếp từ trường với lãi suất và hạn mức này. Bạn hỏi Phòng Công tác sinh viên về chương trình hỗ trợ tài chính hiện hành nhé."
+    if re.search("ielts|toeic|vstep", q) and "hoc phi" in q and re.search("mien|giam", q):
+        return "Mình chưa thấy căn cứ xác nhận miễn giảm học phí theo mức chứng chỉ ngoại ngữ này. Bạn kiểm tra chính sách áp dụng cho khóa và ngành của mình nhé."
+
+
+
+def _paired_facts(q, student, parent):
+    if not student or re.search(r"quy dinh|gia su|dieu kien|hoc lai|hoc bong|tinh diem|hoc cai thien", q):
+        return None
+    asks_debt = re.search(r"cong no|no (?:dong |tien )?hoc phi|no tien", q)
+    if re.search(r"\bmon nao (?:bi )?(?:rot|truot|khong dat)\b", q) and not re.search("ngoai mon|neu |tin chi", q):
+        return _failed_courses(student, current="ky nay" in q)
+    if asks_debt and re.search(r"rot mon|no mon|mon chua dat", q):
+        failed = _failed_courses(student, current="ky nay" in q)
+        return Answer("GRADES", failed.text + f" Công nợ học phí hiện là **{student['debtAmount']:,.0f} VNĐ**.")
+    if asks_debt and "email" in q and "phi khac" in q and re.search(r"\b(minh|toi|chau|em)\b", q):
+        fees = _other_fees(student, parent)
+        return Answer("TUITION", f"Email trường cấp: **{student.get('email') or 'chưa có'}**.\nCông nợ học phí: **{student['debtAmount']:,.0f} VNĐ**.\n" + fees.text)
+
+
 def decide(query, history, role, student, kb):
+    query = active_request(query)
     q = norm(query)
+    unavailable = _unsupported_claim(q)
+    if unavailable:
+        return Answer("UNAVAILABLE", unavailable)
+    paired = _paired_facts(q, student, role == "parent")
+    if paired:
+        return paired
+    # Ignore an explicitly cancelled topic only when a new request follows.
+    q = re.sub(r"^(?:khong (?:can|muon)(?: xem)?|(?:thoi )?bo qua) (?:diem|lich hoc|bai tap|hoc phi)(?: nua| di)? (?=cho |hay |minh |toi |xem )", "", q)
+    if re.search(r"cham (?:diem )?(?:thu )?bai (?:tieu luan|van|nay|luan)|cham diem thu", q):
+        return Answer("CLARIFY", "Mình có thể góp ý về lập luận, bố cục và cách dùng dẫn chứng. Bạn gửi đoạn cần nhận xét và tiêu chí chấm nhé. Điểm chính thức do giảng viên quyết định.")
+    if "cam on" in q and re.search(r"chuc .*lam viec tot|chuc .*vui ve", q):
+        return Answer("GREETING", "Cháu cảm ơn ạ. Chúc gia đình mình một ngày vui vẻ!" if role == "parent" else "Cảm ơn bạn, chúc bạn một ngày vui vẻ nhé!")
+    if "chuyen nganh" in q and re.search("bao luu|cong nhan|hoc lai", q):
+        for doc in kb:
+            if norm(doc.get("question", "")).startswith("chuyen nganh dao tao"):
+                return Answer("REGISTRATION", doc["answer"], (doc["question"],))
+    if re.search(r"tam nghi|nghi hoc tam thoi|bao luu", q) and re.search(r"suc khoe|om dau|benh", q):
+        for doc in kb:
+            if "xin nghi hoc tam thoi" in norm(doc.get("question", "")):
+                return Answer("REGISTRATION", "Nghỉ có quyết định cho phép khác với tự ý bỏ học. Nếu phải điều trị dài hạn, sinh viên có thể xin nghỉ học tạm thời và bảo lưu các môn đạt từ D trở lên. Hãy gửi đơn, bảng điểm và hồ sơ bệnh án hợp lệ đến Phòng Đào tạo để được xét thời gian nghỉ. Chỉ nghỉ sau khi có quyết định.", (doc["question"],))
+    if "hoc lai" in q and re.search(r"dong tien|hoc phi|bao nhieu tien", q) and not re.search("mien giam|no hoc phi", q):
+        return Answer("TUITION", "Để dự trù học phí học lại, lấy số tín chỉ của môn nhân với đơn giá mỗi tín chỉ áp dụng cho hệ và kỳ đăng ký. Mình chưa có đơn giá học lại riêng cho kỳ đó. Bạn xem số tiền xác nhận khi đăng ký học phần nhé.")
     if len(re.findall(DAY, q)) > 1:
         q = re.sub(r"\b(?:chu )?khong phai (?:la )?" + DAY, "", q).strip()
+    last_user = next((norm(t["text"]) for t in reversed(history) if t["role"] == "user"), "")
+    intro = _introduction(q, last_user, role, student)
+    if intro:
+        return intro
     previous = _context(q, history)
     last_reply = next(
         (norm(t["text"]) for t in reversed(history) if t["role"] == "model"), ""
@@ -1637,12 +2128,44 @@ def decide(query, history, role, student, kb):
     greeting = social(q)
     if greeting:
         if parent and greeting.intent == "GREETING" and re.search(r"cam on|thank", q):
+            address = "anh chị"
+            if re.search(r"\bcô (?:hiểu|cảm ơn|biết|rõ|muốn)", query.lower()):
+                address = "cô"
             return Answer(
                 "GREETING",
-                "Không có gì ạ. Khi cần xem thêm thông tin của cháu, anh chị cứ hỏi nhé.",
+                f"Không có gì ạ. Khi cần xem thêm thông tin của cháu, {address} cứ hỏi nhé.",
             )
         return greeting
-    fact = _focused_facts(q, student, kb, parent)
+    # Language of instruction is different from the language-course syllabus.
+    if (
+        re.search(r"\b(?:hoan toan|100|giang day|day|hoc|dao tao) (?:hoan toan |100 )?(?:bang )?tieng anh\b", q)
+        and re.search(r"\b(?:chuong trinh|giang day|day bang|hoc bang|dao tao|100)\b", q)
+        and not re.search(r"hoc phi|gia |bao nhieu tien|dong |tin chi|hoc bong|trinh do|may bac|chuan dau ra|ielts|toeic", q)
+    ):
+        for doc in kb:
+            if "he dao tao" in norm(doc.get("question", "")) and "hoan toan bang tieng anh" in norm(doc.get("answer", "")):
+                return Answer(
+                    "ADMISSIONS",
+                    "Có nhé. UTH có chương trình đại học chính quy học hoàn toàn bằng tiếng Anh, bên cạnh chương trình chuẩn và tiên tiến. Bạn muốn tìm hiểu ngành nào?",
+                    (doc["question"],),
+                )
+    if "nghi tet" in q:
+        return Answer("UNAVAILABLE", "Mình chưa có lịch nghỉ Tết chính thức năm nay. Bạn xem thông báo mới nhất trên cổng sinh viên nhé.")
+    if "xe buyt" in q and "dua don" in q:
+        return Answer("UNAVAILABLE", "Mình chưa có thông tin xác nhận trường có xe đưa đón giữa các cơ sở. Bạn hỏi Phòng Công tác sinh viên trước khi lên kế hoạch đi lại nhé.")
+    if re.search("quan com|quan an", q) and "co so" in q:
+        return Answer("UNAVAILABLE", "Mình chưa có danh sách quán ăn hay giá quanh cơ sở này. Bạn có thể hỏi các bạn cùng lớp hoặc xem đánh giá gần đây trên bản đồ.")
+    if "dai tra" in q and "chat luong cao" in q and re.search("kho khan|kinh te|tai chinh", q):
+        return Answer("TUITION", "Nếu ngân sách hạn chế, mình nghiêng về hệ đại trà vì học phí mỗi tín chỉ thường thấp hơn. Bạn nên so tổng học phí cùng số tín chỉ, chi phí đi lại và điều kiện học bổng của hai hệ trước khi chọn.")
+    if "trong so" in q and "tinh diem" in q:
+        weights = re.findall(r"\b\d{1,3}\b", q)
+        if len(weights) == 3 and sum(map(int, weights)) == 100:
+            return Answer("GRADES", "Nếu ba trọng số lần lượt áp dụng cho chuyên cần, giữa kỳ và cuối kỳ, điểm tổng kết = " + " + ".join(f"{w}% × điểm {label}" for w, label in zip(weights, ("chuyên cần", "giữa kỳ", "cuối kỳ"))) + ". Bạn đối chiếu thứ tự với đề cương môn nhé.")
+    if student:
+        reasoned = _reason_about_records(query, q, student, history, parent)
+        if reasoned:
+            return reasoned
+    fact = profile_details(q, student, query) or _focused_facts(q, student, kb, parent)
     if fact:
         return fact
     plan_query = q
@@ -1792,7 +2315,7 @@ def decide(query, history, role, student, kb):
             and re.search(r"\b(dong|nop|thieu|no|xem|du chua)\b", q)
             and not re.search("tong hoc phi|cong no|hoc phi va|hoc phi ky", q)
         ):
-            return _other_fees(student)
+            return _other_fees(student, parent)
         if re.search(r"\b(hoc bong|mien giam)\b", q) and not re.search(
             "tong|gpa|cpa|diem|dieu kien|xet|hoc luc|phai|can |bao nhieu tin|hoc lai", q
         ):

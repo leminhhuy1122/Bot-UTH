@@ -48,7 +48,7 @@ export function loginApi(username: string, password?: string): Promise<AuthRespo
   return authenticate('/api/v1/auth/login', { username, password });
 }
 
-export function quickLoginApi(role: 'student' | 'admin' = 'student'): Promise<AuthResponse> {
+export function quickLoginApi(role: 'student' = 'student'): Promise<AuthResponse> {
   return authenticate('/api/v1/auth/quick-login', { role });
 }
 

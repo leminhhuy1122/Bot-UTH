@@ -703,7 +703,7 @@ class BackupService:
             "healthMessage": health_message,
             "latestBackupTime": latest_backup_time or "Chưa có bản sao lưu",
             "latestBackupType": latest_backup_type or "--",
-            "autoBackupEnabled": config.get("auto_backup_enabled", True),
+            "autoBackupEnabled": scheduled_backup_worker is not None and config.get("auto_backup_enabled", True),
             "frequency": config.get("frequency", "daily"),
             "timeOfDay": config.get("time_of_day", "02:00"),
             "scope": config.get("scope", "full"),
@@ -713,6 +713,12 @@ class BackupService:
         }
 
 # ----------------- 4. TIẾN TRÌNH NỀN TỰ ĐỘNG SAO LƯU (BACKGROUND CRON) -----------------
+
+def scheduled_today(frequency: str, now: datetime) -> bool:
+    return (frequency == "daily" or
+            (frequency == "weekly" and now.weekday() == 0) or
+            (frequency == "monthly" and now.day == 1))
+
 
 class ScheduledBackupWorker:
     def __init__(self):
@@ -734,7 +740,9 @@ class ScheduledBackupWorker:
         if not config.get("auto_backup_enabled", True):
             return
 
-        now = datetime.now()
+        now = datetime.utcnow()
+        if not scheduled_today(config.get("frequency", "daily"), now):
+            return
         target_time_str = config.get("time_of_day", "02:00")
         try:
             target_h, target_m = map(int, target_time_str.split(":"))

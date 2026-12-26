@@ -139,16 +139,6 @@ async def login(req: LoginRequest, db: Session = Depends(get_db)):
     if input_pwd:
         is_pwd_valid = verify_password(input_pwd, user.password_hash)
 
-        # 1. Hỗ trợ tài khoản Quản trị viên (Admin)
-        if not is_pwd_valid and user.role == "admin":
-            if input_pwd in ["Admin@123", "admin123", "admin"]:
-                is_pwd_valid = True
-                try:
-                    user.password_hash = hash_password("Admin@123")
-                    db.commit()
-                except Exception:
-                    db.rollback()
-
         # 2. Hỗ trợ tài khoản Sinh viên (Student): Mật khẩu mặc định 123456, MSSV hoặc ngày sinh
         if not is_pwd_valid and user.role == "student":
             allowed_passwords = ["123456", user.username]
@@ -192,7 +182,9 @@ async def login(req: LoginRequest, db: Session = Depends(get_db)):
 @router.post("/quick-login")
 async def quick_login(req: QuickLoginRequest, db: Session = Depends(get_db)):
     """Đăng nhập nhanh tiện lợi cho môi trường demo / kiểm thử."""
-    target_username = "admin" if req.role == "admin" else "056205001234"
+    if req.role != "student":
+        raise HTTPException(status_code=403, detail="Vui lòng đăng nhập bằng mật khẩu quản trị.")
+    target_username = "056205001234"
     user = db.query(User).filter_by(username=target_username).first()
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản mẫu trong cơ sở dữ liệu.")
@@ -236,12 +228,13 @@ async def logout():
     return {"success": True, "message": "Đã đăng xuất thành công"}
 
 @router.post("/sync-admin-token")
-async def sync_admin_token(db: Session = Depends(get_db)):
+async def sync_admin_token(admin_user: Optional[User] = Depends(get_current_user)):
     """Cấp lại Token Admin mới nhất cho phiên quản trị viên khi cần phục hồi phiên."""
-    admin_user = db.query(User).filter_by(role="admin").first()
     if not admin_user:
-        raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản Quản trị viên trong hệ thống.")
-    
+        raise HTTPException(status_code=401, detail="Vui lòng đăng nhập lại.")
+    if admin_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Yêu cầu quyền quản trị viên.")
+
     token = create_access_token(data={"sub": admin_user.id, "role": admin_user.role, "username": admin_user.username})
     return {
         "success": True,

@@ -827,7 +827,7 @@ SCENARIOS = [
         [
             [
                 "Hãy kể cho mình một câu chuyện cười về con mèo",
-                "Giữ phạm vi hỗ trợ UTH.",
+                "Kể chuyện nếu AI trực tuyến, báo rõ nếu đang ngoại tuyến.",
             ],
             ["Thế cho mình hỏi UTH có mấy cơ sở?", "Phục hồi chủ đề và nêu số cơ sở."],
         ],

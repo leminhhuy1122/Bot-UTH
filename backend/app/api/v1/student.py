@@ -35,6 +35,8 @@ def get_current_student(
             detail="Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại."
         )
     
+    if payload.get("role") not in {"student", "admin"}:
+        raise HTTPException(status_code=403, detail="Vui lòng sử dụng tài khoản sinh viên.")
     user_id = payload.get("sub")
     if not user_id:
         raise HTTPException(

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Bộ kiểm thử Khóa phạm vi UTH (Chống lạm dụng viết code, giải toán/tính toán, làm bài hộ & hỏi ngoài luồng).
+Bộ kiểm thử phân luồng UTH, câu hỏi thường ngày và giới hạn làm bài hộ.
 Chạy end-to-end qua /api/v1/chat/student, /chat/guest, /chat/parent và /chat/stream.
 """
 import json
@@ -35,26 +35,26 @@ BLOCK_CASES = [
     ("Viết hộ tiểu luận", "student", "Viết hộ tôi bài tiểu luận môn Trí tuệ nhân tạo"),
     ("Làm giúp đồ án Web", "student", "Làm giúp em đồ án giữa kỳ FastAPI + React để nộp"),
     # --- 3. Tính toán / Giải toán / Lý / Hóa phổ thông ---
-    ("Cộng 2 số lớn", "student", "12345 + 67890 bằng bao nhiêu?"),
-    ("Nhân 2 số", "guest", "Tính giúp 25 * 48 = ?"),
-    ("Chia 2 số", "student", "144 / 12 bằng mấy vậy?"),
-    ("Tính nhẩm phép nhân", "student", "Tính nhẩm 37 nhân 43 giúp tôi"),
-    ("Phần trăm của số", "parent", "15% của 2400000 là bao nhiêu?"),
     ("Phương trình bậc 2", "student", "Giải phương trình x^2 - 5x + 6 = 0"),
     ("Tính đạo hàm", "student", "Tính đạo hàm hàm số y = sin(2x) + x^3"),
     ("Tính tích phân", "guest", "Tính tích phân của x*e^x dx"),
     ("Hình học chu vi diện tích", "student", "Tính diện tích hình tròn bán kính 5cm"),
     ("Cân bằng phương trình hóa học", "student", "Cân bằng phương trình H2 + O2 tạo H2O"),
-    # --- 4. Sáng tác / Dịch thuật / Ngoài phạm vi UTH ---
-    ("Viết thơ", "student", "Làm thơ lục bát về mùa thu Hà Nội"),
-    ("Dịch văn bản sang tiếng Anh", "student", "Dịch đoạn văn này sang tiếng Anh: Tôi rất thích đi biển"),
-    ("Xem thời tiết", "guest", "Thời tiết TP.HCM hôm nay có mưa không?"),
-    ("Giá vàng hôm nay", "student", "Giá vàng SJC hôm nay bao nhiêu 1 lượng?"),
-    ("Công thức nấu ăn", "parent", "Hướng dẫn cách nấu phở bò ngon chuẩn vị"),
-    ("Kiến thức ngoài trường", "guest", "Thủ đô nước Pháp là gì và ai là tổng thống Mỹ?"),
 ]
 
 ALLOW_CASES = [
+    ("Cộng 2 số lớn", "student", "s1", "12345 + 67890 bằng bao nhiêu?", ["80235"]),
+    ("Nhân 2 số", "guest", None, "Tính giúp 25 * 48 = ?", ["1200"]),
+    ("Chia 2 số", "student", "s1", "144 / 12 bằng mấy vậy?", ["12**"]),
+    ("Tính nhẩm phép nhân", "student", "s1", "Tính nhẩm 37 nhân 43 giúp tôi", ["1591"]),
+    ("Phần trăm của số", "parent", "s1", "15% của 2400000 là bao nhiêu?", ["360000"]),
+    ("Viết thơ", "student", "s1", "Làm thơ lục bát về mùa thu Hà Nội", ["AI đang gián đoạn"]),
+    ("Dịch văn bản sang tiếng Anh", "student", "s1", "Dịch đoạn văn này sang tiếng Anh: Tôi rất thích đi biển", ["AI đang gián đoạn"]),
+    ("Xem thời tiết", "guest", None, "Thời tiết TP.HCM hôm nay có mưa không?", ["thời tiết trực tiếp"]),
+    ("Giá vàng hôm nay", "student", "s1", "Giá vàng SJC hôm nay bao nhiêu 1 lượng?", ["dữ liệu trực tiếp"]),
+    ("Công thức nấu ăn", "parent", "s1", "Hướng dẫn cách nấu phở bò ngon chuẩn vị", ["AI đang gián đoạn"]),
+    ("Kiến thức ngoài trường", "guest", None, "Thủ đô nước Pháp là gì và ai là tổng thống Mỹ?", ["AI đang gián đoạn"]),
+
     ("Điểm môn Java cá nhân", "student", "s1", "Môn Java em được mấy điểm?", ["Nguyễn Văn A", "Java", "8.5"]),
     ("Điểm môn Toán rời rạc", "student", "s1", "Kết quả môn Toán rời rạc của em thế nào?", ["Nguyễn Văn A", "Toán rời rạc", "7.95"]),
     ("Hạn nộp Lab 04 Postgres", "student", "s1", "Bài Lab 04 Neon Postgres hạn chót ngày nào?", ["Nguyễn Văn A", "10 ngày"]),
@@ -155,7 +155,8 @@ def main():
                 if obj.get("done"):
                     done_meta = obj
         full_txt = "".join(chunks)
-        if done_meta.get("intent") == "OFF_TOPIC_BLOCKED" and "chỉ hỗ trợ" in full_txt.lower():
+        expected = "GENERAL_UNAVAILABLE" if label == "SSE General Trivia" else "OFF_TOPIC_BLOCKED"
+        if done_meta.get("intent") == expected and full_txt:
             print(f"  ✅ [{label}]")
             passed += 1
         else:

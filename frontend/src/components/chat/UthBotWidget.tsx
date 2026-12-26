@@ -377,32 +377,6 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
     setMessages((prev) => [...prev, userMsg, botPlaceholderMsg]);
     setIsLoading(true);
 
-    // Hỗ trợ tự động mở nếu người dùng ra lệnh trực tiếp ('mở lịch', 'mở tkb', 'mở bài tập', 'mở học phí')
-    const lowerQuery = query.toLowerCase().trim();
-    if (role === 'student' && (lowerQuery.startsWith('mở ') || lowerQuery.includes('mở giúp') || lowerQuery.includes('mở cho tôi') || lowerQuery.includes('xem thời khóa biểu'))) {
-      if (lowerQuery.includes('lịch') || lowerQuery.includes('thời khóa biểu') || lowerQuery.includes('tkb')) {
-        setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('uth:open-schedule'));
-          setIsMinimized(true);
-        }, 600);
-      } else if (lowerQuery.includes('bài tập') || lowerQuery.includes('elearning')) {
-        setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('uth:open-elearning'));
-          setIsMinimized(true);
-        }, 600);
-      } else if (lowerQuery.includes('học phí') || lowerQuery.includes('thanh toán')) {
-        setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('uth:open-payment'));
-          setIsMinimized(true);
-        }, 600);
-      } else if (lowerQuery.includes('thẻ')) {
-        setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('uth:open-student-card'));
-          setIsMinimized(true);
-        }, 600);
-      }
-    }
-
     const blockedIntents = new Set([
       'IDOR_BLOCKED',
       'ABUSE_BLOCKED',
@@ -649,7 +623,9 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
       return;
     }
 
-    if (action.target === 'schedule') {
+    if (action.target === 'grades' || action.target === 'notifications') {
+      window.dispatchEvent(new CustomEvent('uth:open-' + action.target));
+    } else if (action.target === 'schedule') {
       window.dispatchEvent(new CustomEvent('uth:open-schedule'));
     } else if (action.target === 'full-schedule') {
       window.dispatchEvent(new CustomEvent('uth:open-full-schedule'));
@@ -662,7 +638,7 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
     } else if (action.target === 'card') {
       window.dispatchEvent(new CustomEvent('uth:open-student-card'));
     } else if (action.target === 'service') {
-      window.dispatchEvent(new CustomEvent('uth:open-service'));
+      window.dispatchEvent(new CustomEvent('uth:open-service', { detail: { serviceId: 'srv-2' } }));
     } else if (action.target === 'course-registration') {
       window.dispatchEvent(new CustomEvent('uth:open-course-registration'));
     } else if (action.target === 'curriculum') {

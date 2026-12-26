@@ -792,7 +792,7 @@ def find_curated_answer(query: str, student_data: Optional[Dict[str, Any]] = Non
             'so dien thoai truong', 'so dien thoai uth', 'phong cong tac sinh vien o dau',
             'phong ctsv o dau', 'dia chi phong ctsv', 'phong dao tao o dau',
             'phong dao tao o phong nao', 'so dien thoai phong dao tao', 'so dien thoai phong ctsv',
-            'lien he phong dao tao', 'lien he phong ctsv'
+            'lien he phong dao tao', 'lien he phong ctsv', 'phong cong tac sinh vien uth nam o'
         ))
         and not any(k in norm for k in ('bhyt', 'bao hiem', 'bao luu', 'thuc tap', 'giay gioi thieu', 'doi anh', 'mat the'))
     ):

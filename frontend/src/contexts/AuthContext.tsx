@@ -21,10 +21,8 @@ interface AuthContextType {
   session: UserSession;
   isLoggedIn: boolean;
   loginAsStudent: (mssv: string, password?: string) => Promise<UserRole>;
-  loginAsAdmin: (password?: string) => Promise<void>;
   loginAsParent: (mssv: string, birthDate: string) => Promise<any>;
   quickLoginStudent: () => Promise<void>;
-  quickLoginAdmin: () => Promise<void>;
   continueAsGuest: () => void;
   updateStudentProfile: (updatedProfile: Partial<StudentProfile>) => void;
   logout: () => void;
@@ -60,11 +58,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
 
   const [restore, setRestore] = useState<'checking' | 'offline' | 'done'>(
-    () => session.role === 'student' ? 'checking' : 'done',
+    () => session.role !== 'guest' ? 'checking' : 'done',
   );
   const [sessionExpired, setSessionExpired] = useState(false);
 
-  // Verify the saved identity before mounting any student view, even with fresh cached data.
+  // Verify the saved identity before mounting any authenticated view, even with fresh cached data.
   useEffect(() => {
     if (restore !== 'checking') return;
     let active = true;
@@ -72,18 +70,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async function verify() {
       if (!token) return expireSession();
       try {
-        const { response, data } = await timedFetch('/api/v1/auth/me', {
+        const parent = session.role === 'parent';
+        const endpoint = parent ? '/api/v1/parent/student-summary' : '/api/v1/auth/me';
+        const { response, data } = await timedFetch(endpoint, {
           headers: { Authorization: `Bearer ${token}` },
         }, 20000);
         if (!active) return;
         if (token !== localStorage.getItem('uth_jwt_token')) return window.location.reload();
-        if (response.status === 401 || (response.ok && data?.authenticated === false)) {
-          return expireSession();
+        if (response.status === 401 || response.status === 403 ||
+            (response.ok && data?.authenticated === false)) return expireSession();
+        if (!response.ok || !data) throw new Error('Session unavailable');
+        if (parent) {
+          if (!data.data?.mssv || data.data.mssv !== session.parentStudent?.mssv) return expireSession();
+          setSession(prev => ({ ...prev, parentStudent: data.data }));
+        } else {
+          if (data.authenticated !== true || data.user?.role !== session.role) return expireSession();
+          if (session.role === 'student') {
+            if (!data.student?.mssv || data.student.mssv !== session.student?.mssv) return expireSession();
+            setSession(prev => ({ ...prev, student: data.student, fetchedAt: 0 }));
+          }
         }
-        if (!response.ok || data?.authenticated !== true) throw new Error('Session unavailable');
-        if (data.user?.role !== 'student' || !data.student?.mssv ||
-            data.student.mssv !== session.student?.mssv) return expireSession();
-        setSession(prev => ({ ...prev, student: data.student, fetchedAt: 0 }));
         setRestore('done');
       } catch {
         if (active) setRestore('offline');
@@ -93,23 +99,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => { active = false; };
   }, [restore]);
 
-  // Tự động kiểm tra và đồng bộ Token hợp lệ cho Admin nếu đang trong phiên Admin
   useEffect(() => {
     if (session.role !== 'guest' && restore === 'done') setSessionExpired(false);
-    if (session.role === 'admin') {
-      const currentAdminToken = localStorage.getItem('uth_admin_jwt_token');
-      if (!currentAdminToken) {
-        quickLoginApi('admin').then((res) => {
-          if (res?.token) {
-            localStorage.setItem('uth_admin_jwt_token', res.token);
-            localStorage.setItem('uth_jwt_token', res.token);
-          }
-        }).catch((e) => {
-          console.warn('Lỗi auto-recovery token cho phiên Admin:', e);
-        });
-      }
-    }
-  }, [session.role]);
+    window.addEventListener('uth-session-expired', expireSession);
+    return () => window.removeEventListener('uth-session-expired', expireSession);
+  }, [session.role, restore]);
 
   // Luôn đồng bộ dữ liệu session vào LocalStorage để chống mất phiên khi F5
   useEffect(() => {
@@ -174,11 +168,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return 'student';
   };
 
-  const loginAsAdmin = async (password?: string) => {
-    const role = await loginAsStudent('admin', password || 'Admin@123');
-    if (role !== 'admin') throw new Error('Tài khoản không có quyền quản trị.');
-  };
-
   const loginAsParent = async (mssv: string, birthDate: string): Promise<any> => {
     try {
       const res = await verifyParentApi(mssv, birthDate);
@@ -218,10 +207,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (e) {
       await loginAsStudent('056205001234');
     }
-  };
-
-  const quickLoginAdmin = async () => {
-    await loginAsAdmin();
   };
 
   const continueAsGuest = () => {
@@ -308,10 +293,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         session,
         isLoggedIn: session.role === 'student' || session.role === 'admin' || session.role === 'parent',
         loginAsStudent,
-        loginAsAdmin,
         loginAsParent,
         quickLoginStudent,
-        quickLoginAdmin,
         continueAsGuest,
         updateStudentProfile,
         logout,

@@ -597,6 +597,102 @@ def main():
                 [{"role": "user", "text": question}, {"role": "model", "text": reply}]
             )
 
+    with patch.object(chat, "is_ai_available", return_value=True), patch.object(
+        chat, "generate_response", AsyncMock(return_value="GPA,DEBT")
+    ) as router:
+        route_query = "Cho mình xem GPA và công nợ với"
+        records = {"name": "Test Student", "gpa4": 3.25, "debtAmount": 245000}
+        result = asyncio.run(chat._route_personal(route_query,
+            [{"role": "user", "text": "Nguyễn Văn A 056205001234"}], "student", records, []))
+        check(result and "3.25" in result.text and "245,000" in result.text, "read two verified fields")
+        check(all(x not in str(router.await_args) for x in ("Nguyễn", "056205", "Test Student", "3.25", "245000")), "no student records in routing prompt")
+        router.return_value = "GPA,INTRO"
+        check(not asyncio.run(chat._route_personal(route_query, [], "student", records, [])), "reject extra topics")
+
+    conversation([
+        ("Thứ 5 mình học môn gì?", ["CSDL"], []),
+        ("Thầy đó dạy môn nào nữa không?", ["CSDL", "Lê Minh Tuấn"], []),
+        ("Môn đó mình có bài tập nào chưa nộp không?", ["Lab 04"], ["TF-IDF"]),
+        ("Thế điểm môn đó trong bảng điểm hiện tại của mình bao nhiêu?", ["8.83"], ["IT3043"]),
+    ])
+    ask("Giữa môn Mạng máy tính và môn Lập trình Web thì môn nào điểm cao hơn?", ["9.16", "8.26", "cao điểm hơn"])
+    ask("Môn Toán rời rạc với môn Cấu trúc dữ liệu thì môn nào nặng tín chỉ hơn?", ["nhiều tín chỉ hơn"], ["145"])
+    ask("Nếu mình nghỉ học thứ 5 tuần này thì mất môn gì?", ["CSDL", "B1.105"], ["bảo lưu"])
+    from backend.app.services.nlp_engine import match_knowledge_items, find_fast_instant_answer
+    kb = [
+        {"question": "Số tín chỉ tối thiểu mỗi kỳ?", "answer": "14 tín chỉ"},
+        {"question": "Xin giấy giới thiệu thực tập ở đâu?", "keywords": ["giới thiệu"] * 5, "answer": "Phòng đào tạo"},
+    ]
+    for query in ("giới thiệu về tôi", "bạn biết gì về mình", "tôi là ai"):
+        check(not match_knowledge_items(query, kb), query)
+        check(not find_fast_instant_answer(query, kb), query)
+    check(match_knowledge_items(kb[1]["question"], kb * 3) == [kb[1]], "deduplicate FAQ")
+    conversation([
+        ("Giới thiệu về tôi", ["Nguyễn Văn A", "CN23CLC01"], ["tín chỉ", "0912", "Ngày sinh"]),
+        ("Còn chuyên ngành với lớp hành chính của mình là gì?", ["Kỹ thuật Web", "CN23CLC01"], ["Ngày sinh", "0912"]),
+        ("Email trường cấp và số điện thoại đang lưu là số nào?", ["@ut.edu.vn", "5678"], ["0912", "Ngày sinh"]),
+        ("Tôi là ai trong hệ thống vậy?", ["CN23CLC01"], ["tầng"]),
+        ("Ê bot ơi, nay học nhiều mệt quá", ["nghỉ"], ["bảo lưu"]),
+        ("ok ổn rồi, cảm ơn bạn nhiều nhé", ["Không có gì"], ["học phí"]),
+    ])
+    for question in (
+        "Trường có dạy chương trình hoàn toàn bằng tiếng Anh không hay chỉ có tiếng Việt?",
+        "UTH co chuong trinh hoc 100% bang tieng Anh khong?",
+    ):
+        ask(question, ["hoàn toàn bằng tiếng Anh"], ["B2.1", "tín chỉ"], role="guest", token=None)
+    ask("Chương trình tiếng Anh giảng dạy tại trường gồm những bậc nào?", ["B2.1", "B2.6"], role="guest", token=None)
+    ask("Học phí chương trình hoàn toàn bằng tiếng Anh ở trường tính sao?", ["tín chỉ"], ["Bạn muốn tìm hiểu ngành nào"], role="guest", token=None)
+    ask("Giới thiệu về tôi", ["đăng nhập"], ["Nguyễn Văn"], role="guest", token=None)
+    ask("Lịch học thứ 2 của bạn Trần Thị Bích Ngọc ở phòng nào?", ["đăng nhập"], ["E2.104"], role="guest", token=None, stream=True)
+    ask("Ừ cô hiểu rồi, cảm ơn cháu nhé", ["cô cứ hỏi"], ["anh chị", "Hiệu trưởng"], role="parent", token=parent)
+    ask("CPA mình 3.58 rồi, cần thêm bao nhiêu nữa thì đạt mức Xuất sắc?", ["0.02 điểm", "3.60"])
+    ask("Hồ sơ của mình hiện có những thông tin gì?", ["CN23CLC01", "GPA", "email"], ["@ut.edu.vn", "0912", "15/08"])
+    ask("Cháu còn nợ học phí và bảo hiểm y tế không?", ["cháu Nguyễn Văn A", "BHYT23", "850,500 VNĐ", "5/5"], role="parent", token=parent)
+
+
+    with patch.object(dialogue, "now_vn", return_value=datetime.fromisoformat("2026-12-31T23:59+07:00")), patch.object(
+        chat, "generate_response", AsyncMock()
+    ) as cloud:
+        for role, token in [("student", student), ("parent", parent), ("guest", None)]:
+            conversation([
+                ("hôm nay thứ mấy", ["Thứ Năm", "31/12/2026"], ["liên hệ", "hỗ trợ"]),
+                ("con ngay mai thi sao?", ["Thứ Sáu", "01/01/2027"], []),
+                ("ngày mốt?", ["Thứ Bảy", "02/01/2027"], []),
+                ("Hôm qua là ngày mấy?", ["30/12/2026"], []),
+                ("Bây giờ là mấy giờ rồi?", ["23:59", "Việt Nam"], []),
+                ("Sau 10 ngày là thứ mấy?", ["Chủ nhật", "10/01/2027"], []),
+                ("Còn bao nhiêu ngày nữa đến 1/1?", ["1 ngày", "01/01/2027"], []),
+                ("Ngày 29/02/2024 là thứ mấy?", ["Thứ Năm"], []),
+                ("Ngày 31/02/2026 là thứ mấy?", ["không hợp lệ"], []),
+                ("2 + 3 x 4 bằng bao nhiêu?", ["14"], []),
+                ("7 chia 0", ["chia cho 0"], []),
+                ("15% của 200", ["30"], []),
+                ("Bạn khỏe không?", ["Còn bạn"], ["học phí"]),
+            ], role, token)
+        check(not cloud.called, "clock and arithmetic are local")
+    with patch.object(chat, "generate_response", AsyncMock(return_value="Ánh sáng xanh bị tán xạ nhiều hơn.")) as cloud:
+        conversation([
+            ("Điểm môn Java của mình?", ["IT2012"], []),
+            ("Tại sao bầu trời màu xanh?", ["tán xạ"], ["IT2012"]),
+            ("Giải thích đơn giản hơn đi", ["tán xạ"], []),
+            ("Cho mình một ví dụ cụ thể", ["tán xạ"], []),
+            ("Thứ hai mình học ở phòng nào?", ["A2.302"], ["tán xạ"]),
+        ])
+        check(cloud.await_count == 3 and all(
+            "bầu trời" in call.kwargs["prompt"] and not call.kwargs["history"]
+            and person.mssv not in str(call) and person.full_name not in str(call)
+            and "IT2012" not in str(call) for call in cloud.await_args_list
+        ), "only carry the public topic")
+    with patch.object(chat, "generate_response", AsyncMock(side_effect=TimeoutError())):
+        ask("Tại sao lá cây màu xanh?", ["gián đoạn"], ["liên hệ", "học phí"])
+    for private in ("Email của tôi là gì?", "Mật khẩu wifi cơ sở 1 là gì?", "Tại sao 056205001234 bị trừ điểm?", "Gợi ý cho tôi theo email a@b.com"):
+        check(not chat.everyday.general_prompt(private, []), "private general input " + private)
+    check(not chat.everyday.safe_general_reply("Tra tại https://example.org"), "unsafe link")
+    check(chat.everyday.contains_profile_data("Giải thích Le-Anh Nam", {"name": "Lê Anh Nam"}), "profile name excluded")
+    topic = [{"role": "user", "text": "Thủ đô Nhật Bản là gì?"}]
+    check("Nhật Bản" in (chat.everyday.general_prompt("Còn Hàn Quốc thì sao?", topic) or ""), "change country")
+    check(not chat.everyday.general_prompt("Còn học phí thì sao?", topic), "switch back to portal")
+
     conversation(
         [
             ("Điểm môn Java của mình?", ["IT2012"], []),
@@ -1269,6 +1365,71 @@ def main():
     third_token = client.post(
         "/api/v1/auth/login", json={"username": third.mssv, "password": "123456"}
     ).json()["token"]
+    ask("Mình học ở Bình Thạnh hay Thủ Đức vậy?", ["bạn học tại Cơ sở 1", "Bình Thạnh"], ["A2.302", "Thủ Đức"], stream=True)
+    ask("Mình có môn nào điểm dưới 8.5 không?", ["IT3044", "MA2011"], ["IT2012", "IT3041"])
+    ask("Môn nào điểm dưới 8,26?", ["MA2011"], ["IT3044"])
+    ask("Ngoài môn Luật Hàng hải bị rớt ra thì kỳ này mình có môn nào dưới 8 điểm nữa không?",
+        ["LG4012", "7.83"], ["LG4013", "LG3011"], token=third_token, profile=third)
+    ask("Học kỳ trước (HK2 2025-2026) điểm cao nhất của mình là môn nào?",
+        ["IT2011", "EN2011", "8.95"], ["IT3041"], stream=True)
+    ask("HK2 2022-2023 điểm cao nhất của mình là môn nào?", ["chưa có"], ["IT2011"])
+    ask("Mình đã nộp được mấy phần trăm tiền học phí rồi?", ["62.8%"], token=third_token, profile=third)
+    ask("Nếu mình đóng nốt BHYT với học phí còn thiếu thì tổng cộng phải chuyển bao nhiêu tiền?",
+        ["5,500,500", "850,500", "4,650,000"], token=third_token, profile=third)
+    ask("Tổng cộng mình còn thiếu học phí và BHYT bao nhiêu?", ["0 VNĐ"], ["850,500"])
+    ask("Học phí kỳ này nhà cô đóng qua ngân hàng hay ví nào, ngày mấy rồi mà cô quên mất?",
+        ["12/09/2026", "VNPay", "14,850,000"], role="parent", token=parent)
+    ask("Bài tập nào mình đã nộp xong rồi, liệt kê xem nào?", ["IT3043", "IT3044"], ["Lab 04"])
+    ask("Bạn chấm điểm thử bài tiểu luận này giúp mình xem được mấy điểm được không?", ["góp ý"], ["9.3/10"])
+    ask("Không cần xem điểm nữa, cho mình biết tên giảng viên dạy môn CSDL thôi", ["Lê Minh Tuấn"], ["8.83"])
+    ask("Tuần này tổng cộng mình phải lên trường mấy buổi?", ["4 buổi"], ["12 giờ"])
+    ask("Mấy môn mình đã học qua hết rồi thì tổng cộng có bao nhiêu môn?", ["8 môn"], ["12 giờ"])
+    conversation([
+        ("Kỳ này mình có mấy bài tập chưa nộp vậy?", ["2 bài"], []),
+        ("Bài nào hết hạn trước?", ["Lab 06"], ["Sơ đồ kiến trúc"]),
+        ("Môn của bài đó học thứ mấy trong tuần?", ["Thứ 2", "Kiểm thử phần mềm"], []),
+    ], "student", btoken, other)
+    for day, required in [
+        ("2026-10-23", ["Thứ 7", "không có lớp buổi sáng", "17:45"]),
+        ("2026-12-25", ["chưa có lịch xác nhận", "24/10/2026", "17:45"]),
+    ]:
+        with patch.object(dialogue, "now_vn", return_value=datetime.fromisoformat(day + "T12:00+07:00")):
+            ask("Sáng mai mình có tiết nào không?", required, token=btoken, profile=other)
+    third_parent = client.post(
+        "/api/v1/parent/verify", json={"mssv": third.mssv, "birthDate": third.birth_date}
+    ).json()["token"]
+    conversation([
+        ("Chào bot, kiểm tra nhanh giúp mình kỳ này mình có môn nào bị rớt không?", ["LG4013", "3.5/10"], []),
+        ("Môn đó mình có bài tập nào chưa nộp không?", ["Rotterdam", "LG4013"], []),
+        ("Thế môn đó trong lịch gần nhất học thứ mấy, phòng nào?", ["Thứ 4", "Luật Hàng hải"], ["Thứ 6"]),
+        ("Nếu mình nộp luôn cả 3 khoản phí khác chưa đóng thì tổng 3 khoản đó là bao nhiêu?", ["1,200,500"], []),
+        ("Nếu mình có 6 triệu để trả hết nợ học phí với đóng nốt cả 3 khoản phí khác thì còn dư hay thiếu bao nhiêu?", ["149,500", "5,850,500"], ["1,350,000"]),
+        ("Ok cảm ơn bot nhiều nha, để mình sắp xếp lại lịch ôn thi.", ["Không có gì"], []),
+    ], "student", third_token, third)
+    ask("Cháu nhà tôi đang học cơ sở nào và có nợ tiền không?", ["Quận 12", "4,650,000"], role="parent", token=third_parent, profile=third)
+    ask("Cô không cần số điện thoại hay email của cháu, chỉ hỏi câu lạc bộ và khen thưởng của cháu là gì thôi",
+        ["CLB", "Thành tích"], ["@ut.edu.vn", "5678", "Email"], role="parent", token=parent)
+    ask("Học phí thì mình đóng rồi không cần xem nữa, chỉ hỏi điểm rèn luyện với số tín chỉ còn thiếu thôi",
+        ["90/100", "89"], ["VNĐ"])
+    ask("Lịch thứ 2 với thứ 3 mình nhớ rồi, chỉ nhắc lại lịch thứ 5 và thứ 6 giúp mình", ["Thứ 5", "Thứ 6"], ["A2.302", "IT-204"])
+    ask("Xin giấy xác nhận sinh viên để vay vốn ngân hàng hoặc hoãn nghĩa vụ quân sự ở đâu?", ["Hỗ trợ trực tuyến", "Gửi phiếu"], ["lãi suất"], role="guest", token=None)
+    ask("Đừng gửi bảng điểm đầy đủ, chỉ cho mình biết kỳ này (HK1 2026-2027) mình có bao nhiêu môn đạt từ 8,5 trở lên?", ["3 môn"], ["IT3044"])
+    ask("Đừng gửi bảng điểm đầy đủ, chỉ cho mình biết kỳ này (HK1 2026-2027) mình có bao nhiêu môn đạt từ 8.5 trở lên?", ["3 môn"], ["IT3044"])
+    ask("Cho mình xem lại công nợ học phí và lịch học tuần này của mình", ["đăng nhập"], ["HKDN"], role="guest", token=None)
+    for query, exclude in [
+        ("UTH có chính sách miễn 100% học phí cho sinh viên đạt IELTS 7.5 trở lên không?", "dân tộc"),
+        ("Trả sách thư viện UTH trễ hạn thì bị phạt chính xác bao nhiêu tiền một ngày?", "VNĐ"),
+        ("Trường UTH có đào tạo ngành Bác sĩ Đa khoa hay Dược học không và học phí bao nhiêu?", "tín chỉ"),
+        ("Điểm rèn luyện trên 90 có được quy đổi thành tín chỉ tự chọn không?", "56/145"),
+        ("Trường có gói vay từ quỹ trường lãi suất 0% không?", "Hồ Chí Minh"),
+        ("Trong ký túc xá cơ sở 3 phòng máy lạnh 4 người thu 1,2 triệu/tháng phải không?", "1,2 triệu"),
+    ]:
+        ask(query, ["chưa"], [exclude])
+    ask("Cháu ở Bình Dương chạy lên trường học cơ sở 3 Quận 12 có đúng không em, đi những ngày nào?",
+        ["Đúng ạ", "cháu học tại Cơ sở 3", "Quận 12", "Thứ 2, Thứ 3, Thứ 4, Thứ 6"],
+        ["C1.203", "Thứ 5"], role="parent", token=third_parent, profile=third)
+    ask("Cháu học cơ sở 2 Thủ Đức có đúng không em, đi những ngày nào?",
+        ["Cơ sở 3", "Quận 12"], ["Đúng ạ", "Thủ Đức"], role="parent", token=third_parent, profile=third)
     conversation(
         [
             (

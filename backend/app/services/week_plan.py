@@ -279,6 +279,9 @@ def weekly_answer(q, previous, student, parent, today, session, *, recent=()):
         r"\b(?:tong cong|tong thoi gian|cong lai|bao lau|bao nhieu (?:tieng|gio)|may tieng|hoc het \d+ (?:gio|tieng) hay)\b",
         q,
     )
+    count_sessions = weekly and re.search(r"\b(?:may|bao nhieu) buoi\b", q) and "tong cong" in q
+    if count_sessions:
+        duration = None
     if duration:
         clocks, week, clock_text = [], q, q
     else:
@@ -294,7 +297,8 @@ def weekly_answer(q, previous, student, parent, today, session, *, recent=()):
         q,
     )
     if not (
-        comparison
+        count_sessions
+        or comparison
         or attendance
         or slot
         and days

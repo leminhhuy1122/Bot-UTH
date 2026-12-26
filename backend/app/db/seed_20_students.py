@@ -1401,12 +1401,13 @@ def generate_weekly_schedule(subjects: list, student_cfg: dict = None):
     ]
     day_to_date = {"T2": 19, "T3": 20, "T4": 21, "T5": 22, "T6": 23, "T7": 24}
 
+    codes_by_name = {c[1].strip().casefold(): c[0] for c in curr_courses}
     schedule = []
     for i, sub in enumerate(subjects[:4]):
         day_code = days[i % len(days)]
         day_num = day_to_date.get(day_code, 19 + i)
         time_slot = times[i % len(times)]
-        course_code = curr_courses[i][0] if i < len(curr_courses) else f"UTH{1000 + i * 15}"
+        course_code = codes_by_name.get(sub.strip().casefold(), curr_courses[i][0] if i < len(curr_courses) else f"UTH{1000 + i * 15}")
         schedule.append({
             "id": f"ev-{i + 1}",
             "courseName": sub,

@@ -628,6 +628,7 @@ def classify_query_scope(
 
 GENERIC_LOW_WEIGHT_TOKENS = VIETNAMESE_STOP_WORDS | {
     'truong', 'hoc', 'sinh', 'vien', 'uth', 'nam', 'ky', 'mon',
+    'toi', 'minh', 'ban', 'biet', 've', 'ai', 'chau', 'giup', 'nhe', 'nha', 'roi',
     'lam', 'sao', 'phai', 'bi', 'khi', 'nao', 'nhieu', 'may', 'gio', 'chung',
     'quy', 'dinh', 'dieu', 'kien', 'thu', 'tuc', 'he', 'dao', 'tao', 'cach',
     'tinh', 'muc', 'xet', 'hien', 'nay', 'gom', 'gi', 'duoc', 'khong', 'can'
@@ -643,7 +644,7 @@ def _score_kb_item(q_norm: str, q_clean: str, q_tokens: set, item: dict) -> tupl
     score = 0.0
     if q_clean and q_clean == item_q_clean:
         return 100.0, 99, 99
-    if item_q_clean and len(q_clean) >= 12 and (q_clean in item_q_clean or item_q_clean in q_clean):
+    if item_q_clean and len(q_clean) >= 12 and (f' {q_clean} ' in f' {item_q_clean} ' or f' {item_q_clean} ' in f' {q_clean} '):
         score += 18.0
 
     # 1. Word-boundary keyword matching (có giới hạn trần để tránh keyword spam lấn át nội dung)
@@ -654,13 +655,12 @@ def _score_kb_item(q_norm: str, q_clean: str, q_tokens: set, item: dict) -> tupl
     matched_kw_count = 0
     kw_score_total = 0.0
     has_specific_keyword = False
-    for kw in keywords:
-        kw_norm = remove_accents(kw.lower()).strip()
+    for kw_norm in dict.fromkeys(remove_accents(k.lower()).strip() for k in keywords):
         if not kw_norm:
             continue
         if re.search(r'(?<!\w)' + re.escape(kw_norm) + r'(?!\w)', q_norm):
             matched_kw_count += 1
-            if set(tokenize(kw_norm)) - GENERIC_LOW_WEIGHT_TOKENS:
+            if kw_norm in {'thu vien', 'dao tao', 'hoc ky'} or set(tokenize(kw_norm)) - GENERIC_LOW_WEIGHT_TOKENS:
                 has_specific_keyword = True
             kw_len = len(kw_norm.split())
             kw_score_total += kw_len * 3.0 + (2.5 if kw_len >= 2 else 0.0)
@@ -674,7 +674,10 @@ def _score_kb_item(q_norm: str, q_clean: str, q_tokens: set, item: dict) -> tupl
     generic_overlap = q_tokens.intersection(item_tokens) - content_overlap
 
     # Generic terms ("sinh viên", "môn học") cannot establish a document's subject.
-    if not content_overlap and not has_specific_keyword and score < 18.0:
+    # A single syllable ("thiếu" / "thiểu") is weak evidence in a longer query.
+    if not has_specific_keyword and score < 18.0 and (
+        not content_overlap or (len(content_overlap) == 1 and len(q_content) > 1 and not content_overlap.intersection({"elearning", "toeic", "ielts", "bhyt", "vstep", "hkdn"}))
+    ):
         return 0.0, 0, 0
 
     if q_content and item_content:
@@ -722,7 +725,7 @@ def _score_kb_item(q_norm: str, q_clean: str, q_tokens: set, item: dict) -> tupl
             score -= 10.0
     if 'gioi thieu' in q_norm and 'thuc tap' not in q_norm and 'giay' not in q_norm:
         if 'giay gioi thieu' in item_q_norm or 'thuc tap' in item_q_norm:
-            score -= 16.0
+            return 0.0, 0, 0
     if any(k in q_norm for k in ('hotline', 'tong dai', 'lien he', 'phong dao tao', 'phong cong tac sinh vien', 'phong ctsv')):
         if any(w in item_q_norm for w in ('doi anh', 'anh the', 'bhyt', 'bao hiem y te')):
             score -= 14.0
@@ -752,7 +755,18 @@ def match_knowledge_items(
             })
 
     matches.sort(key=lambda x: x['relevance_score'], reverse=True)
-    return [m['item'] for m in matches[:3]]
+    selected, seen = [], set()
+    for match in matches:
+        if match['relevance_score'] < matches[0]['relevance_score'] * 0.55:
+            break
+        item = match['item']
+        key = tuple(" ".join(str(item.get(k) or "").casefold().split()) for k in ('question', 'answer'))
+        if key not in seen:
+            selected.append(item)
+            seen.add(key)
+        if len(selected) == 3:
+            break
+    return selected
 
 def _clean_kb_answer(text: str) -> str:
     """Loại bỏ các dòng markdown tiêu đề rỗng (vd: ###) ở cuối nội dung tri thức."""

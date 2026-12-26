@@ -4275,9 +4275,10 @@
     "expected_scope": "PERSONAL",
     "must_contain": [
       "Nguyễn Văn A",
-      "0912 345 678"
+      "056205001234@ut.edu.vn",
+      "•••• 5678"
     ],
-    "must_not_contain": []
+    "must_not_contain": ["0912 345 678", "0912345678", "Ngày sinh"]
   },
   {
     "id": 256,

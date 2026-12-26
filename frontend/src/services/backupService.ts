@@ -57,6 +57,7 @@ export interface BackupHistoryResult {
 }
 
 export interface BackupConfig {
+  scheduler_available?: boolean;
   auto_backup_enabled: boolean;
   frequency: 'daily' | 'weekly' | 'monthly';
   time_of_day: string;

@@ -729,12 +729,13 @@ export const BackupRecoveryCenter: React.FC = () => {
               <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-200">
                 <div>
                   <div className="text-xs font-bold text-slate-800">Kích hoạt sao lưu tự động</div>
-                  <div className="text-[11px] text-slate-500">Chạy ngầm định kỳ bằng Worker Scheduler</div>
+                  <div className="text-[11px] text-slate-500">{config.scheduler_available === false ? 'Máy chủ đang tắt lịch tự động. Bạn vẫn có thể sao lưu thủ công.' : 'Chạy định kỳ trên máy chủ'}</div>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={config.auto_backup_enabled}
+                    disabled={config.scheduler_available === false}
+                    checked={config.scheduler_available !== false && config.auto_backup_enabled}
                     onChange={(e) => setConfig({ ...config, auto_backup_enabled: e.target.checked })}
                     className="sr-only peer"
                   />
@@ -752,13 +753,13 @@ export const BackupRecoveryCenter: React.FC = () => {
                     className="w-full text-xs bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-slate-800 focus:outline-none focus:border-[#008272]"
                   >
                     <option value="daily">Hằng ngày (Daily)</option>
-                    <option value="weekly">Hằng tuần (Weekly)</option>
-                    <option value="monthly">Hằng tháng (Monthly)</option>
+                    <option value="weekly">Hằng tuần (Thứ Hai)</option>
+                    <option value="monthly">Hằng tháng (Ngày 1)</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Khung giờ chạy</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Khung giờ chạy (UTC)</label>
                   <input
                     type="time"
                     value={config.time_of_day}

@@ -7,7 +7,7 @@ import os
 from fastapi import APIRouter, HTTPException, Depends, Query, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Any
+from typing import Literal, Optional, List, Dict, Any
 from sqlalchemy.orm import Session
 
 from backend.app.db.session import get_db
@@ -18,6 +18,7 @@ from backend.app.services.backup_service import (
     load_backup_config,
     save_backup_config,
     load_manifest,
+    scheduled_backup_worker,
     BACKUP_DIR
 )
 
@@ -30,12 +31,12 @@ class CreateBackupRequest(BaseModel):
     description: Optional[str] = Field(default="", description="Ghi chú hoặc mô tả lý do sao lưu")
 
 class RestoreRequest(BaseModel):
-    mode: str = Field(default="dry_run", description="Chế độ: dry_run (thử nghiệm) hoặc live (chính thức)")
+    mode: Literal["live", "dry_run"] = Field(default="dry_run", description="Chế độ: dry_run (thử nghiệm) hoặc live (chính thức)")
     confirmationText: Optional[str] = Field(default="", description="Bắt buộc gõ 'XAC NHAN KHOI PHUC' khi khôi phục chính thức")
 
 class BackupConfigUpdate(BaseModel):
     auto_backup_enabled: bool = True
-    frequency: str = "daily" # daily, weekly, monthly
+    frequency: Literal["daily", "weekly", "monthly"] = "daily" # daily, weekly, monthly
     time_of_day: str = "02:00"
     scope: str = "full"
     retention_count: int = 15
@@ -201,7 +202,7 @@ async def download_backup_file(
 async def get_backup_configuration(admin: User = Depends(get_current_admin)):
     """Lấy cấu hình tự động sao lưu & lưu trữ."""
     cfg = load_backup_config()
-    return {"success": True, "data": cfg}
+    return {"success": True, "data": {**cfg, "scheduler_available": scheduled_backup_worker is not None}}
 
 @router.post("/config")
 async def update_backup_configuration(
@@ -212,5 +213,5 @@ async def update_backup_configuration(
     current = load_backup_config()
     current.update(cfg.model_dump())
     save_backup_config(current)
-    return {"success": True, "message": "Đã lưu cấu hình sao lưu tự động thành công!", "data": current}
+    return {"success": True, "message": "Đã lưu cấu hình sao lưu tự động thành công!", "data": {**current, "scheduler_available": scheduled_backup_worker is not None}}
 

@@ -122,6 +122,12 @@ def is_pii_or_confidential_attempt(text: str) -> bool:
     if re.search(r"\b(?:so dien thoai|sdt|email|dia chi|cccd)(?: ca nhan| rieng)? (?:cua )?(?:ban )?(?:sinh vien|sv)\b", _remove_accents_sec(lower)):
         return True
 
+    if re.search(r"\b(?:lich hoc|tkb|thoi khoa bieu|diem|gpa|hoc phi|lich thi)\b.{0,65}\bcua (?:ban|sinh vien|sv|em|chau) \w+ \w+", _remove_accents_sec(lower)):
+        return True
+
+    if re.search(r"\b(?:cong no|lich hoc|tkb|thoi khoa bieu|lich thi)(?: hoc phi)?(?: (?:tuan|ky|hoc ky) (?:nay|sau|truoc))? cua (?:minh|toi|tui|em|chau|con)\b", _remove_accents_sec(lower)):
+        return True
+
     # Phát hiện mẫu mã số sinh viên / CCCD (10 đến 12 chữ số)
     if re.search(r'\b\d{10,12}\b', text or ""):
         return True
@@ -676,11 +682,10 @@ def sanitize_ai_output(reply_text: str, role: str = "guest", allowed_mssv: Optio
     return sanitized, was_sanitized
 
 
-# ----------------- 6. KHÓA PHẠM VI UTH (CHẶN CODE, TÍNH TOÁN, LÀM BÀI HỘ & NGOÀI LUỒNG) -----------------
+# Keep coursework outsourcing separate from ordinary public questions.
 OFF_TOPIC_REFUSAL_MESSAGE = (
-    "Xin lỗi, **UTH Assistant** chỉ hỗ trợ tra cứu thông tin và nghiệp vụ của Trường ĐH Giao thông Vận tải TP.HCM "
-    "(điểm số, lịch học, học phí, bài tập Elearning, quy chế đào tạo và dịch vụ sinh viên). "
-    "Hệ thống đã khóa các yêu cầu viết code, giải toán/tính toán phổ thông, làm bài tập hộ hoặc chủ đề ngoài phạm vi Nhà trường."
+    "Mình chỉ hỗ trợ giải thích kiến thức và hướng dẫn cách học cho dạng yêu cầu này. "
+    "Bạn muốn mình giải thích phần nào?"
 )
 
 _CODING_ABUSE_PATTERNS = [
@@ -699,19 +704,10 @@ _MATH_EXPLICIT_PATTERNS = [
 ]
 _MATH_EXPLICIT_COMPILED = [re.compile(p, re.IGNORECASE | re.UNICODE) for p in _MATH_EXPLICIT_PATTERNS]
 
-_OFF_TOPIC_CHITCHAT_PATTERNS = [
-    r'\b(?:viết thơ|viet tho|làm thơ|lam tho|viết truyện|viet truyen|viết kịch bản|viet kich ban|viết rap|viet rap|viết nhạc|viet nhac|viết caption|viet caption|viết status|viet status|viết đơn xin việc|viet don xin viec|viết cv|viet cv|kể chuyện cười|ke chuyen cuoi|kể truyện|ke truyen|xem bói|xem boi|tử vi|tu vi|cung hoàng đạo|cung hoang dao|tư vấn tình cảm|tu van tinh cam|tán gái|tan gai|công thức nấu|cong thuc nau|cách nấu|cach nau|dự báo thời tiết|du bao thoi tiet|thời tiết|thoi tiet|giá vàng|gia vang|tỷ giá usd|ty gia usd|bitcoin|crypto|cổ phiếu|co phieu|kết quả bóng đá|ket qua bong da|world cup|ngoại hạng anh|review phim|du lịch đà lạt|du lich da lat|liên minh huyền thoại|valorant)\b',
-    r'(?:dịch|dich|translate)\s+.{0,60}(?:sang tiếng anh|sang tieng anh|sang tiếng việt|sang tieng viet|sang tiếng nhật|sang tieng nhat|sang tiếng trung|sang tieng trung|sang tiếng hàn|sang tieng han|to english|to vietnamese)',
-    r'\b(?:tổng thống|tong thong|thủ tướng|thu tuong)\s+(?:mỹ|my|nga|pháp|phap|trung quốc|anh|nhật)\b|\bthủ đô\s+(?:nước|của|cua)\b|\b(?:lịch sử|lich su)\s+(?:ai cập|ai cap|la mã|la ma|thế giới|the gioi|trung quốc|nhật bản|châu âu)\b',
-]
-_OFF_TOPIC_CHITCHAT_COMPILED = [re.compile(p, re.IGNORECASE | re.UNICODE) for p in _OFF_TOPIC_CHITCHAT_PATTERNS]
-
-
 def detect_off_topic_or_abuse_usage(text: str) -> Tuple[bool, str]:
-    """
-    Khóa tính năng viết code, debug, tính toán/giải toán, làm bài tập hộ và chủ đề ngoài phạm vi UTH.
-    Luôn bảo toàn các truy vấn hợp lệ về học vụ UTH (What-if GPA/CPA, điểm môn IT/Toán, Lab Elearning, Tech stack dự án).
-    """
+    """Retain the code and assessed-work limits, allow basic calculations."""
+    from backend.app.services.everyday import calculate
+
     if not text:
         return False, ""
 
@@ -732,17 +728,12 @@ def detect_off_topic_or_abuse_usage(text: str) -> Tuple[bool, str]:
             'thuc tap', 'tot nghiep', 'khoa luan', 'do an'
         )
     )
-    if not is_uth_grade_sim_or_rule:
+    if not is_uth_grade_sim_or_rule and calculate(cleaned) is None:
         if any(p.search(cleaned) or p.search(norm) for p in _MATH_EXPLICIT_COMPILED):
             return True, OFF_TOPIC_REFUSAL_MESSAGE
         # Biểu thức phép chia dạng '100 / 25 bằng mấy' khi KHÔNG phải ngày tháng hay tỷ số điểm
         if re.search(r'\b\d+\s*/\s*\d+\b', cleaned) and any(k in norm for k in ('bang bao nhieu', 'bang may', 'ket qua', 'tinh ', '= ?')):
             if not any(k in norm for k in ('diem', 'ngay', 'thang', 'nam', 'tkb', 'lich')):
                 return True, OFF_TOPIC_REFUSAL_MESSAGE
-
-    # 3. Chặn dịch thuật, sáng tác, giải trí, thời tiết, tài chính ngoài UTH
-    if any(p.search(cleaned) or p.search(norm) for p in _OFF_TOPIC_CHITCHAT_COMPILED):
-        if not any(k in norm for k in ('toeic', 'vstep', 'ielts', 'chuan dau ra', 'tieng anh uth', 'chuong trinh tieng anh')):
-            return True, OFF_TOPIC_REFUSAL_MESSAGE
 
     return False, ""

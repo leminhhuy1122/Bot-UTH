@@ -320,6 +320,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       setIsServiceModalOpen(true);
     };
 
+    const openGrades = () => {
+      setActiveView('dashboard');
+      if (window.location.pathname !== '/portal') window.history.pushState(null, '', '/portal');
+      requestAnimationFrame(() => document.getElementById('academic-results-section')?.scrollIntoView({ behavior: 'smooth' }));
+    };
+    window.addEventListener('uth:open-grades', openGrades);
+    window.addEventListener('uth:open-notifications', handleOpenNotifications);
     window.addEventListener('uth:open-schedule', handleOpenScheduleModal);
     window.addEventListener('uth:open-full-schedule', handleOpenFullScheduleView);
     window.addEventListener('uth:open-elearning', handleOpenElearningView);
@@ -331,6 +338,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     window.addEventListener('uth:open-service', handleOpenServiceModal);
 
     return () => {
+      window.removeEventListener('uth:open-grades', openGrades);
+      window.removeEventListener('uth:open-notifications', handleOpenNotifications);
       window.removeEventListener('uth:open-schedule', handleOpenScheduleModal);
       window.removeEventListener('uth:open-full-schedule', handleOpenFullScheduleView);
       window.removeEventListener('uth:open-elearning', handleOpenElearningView);
