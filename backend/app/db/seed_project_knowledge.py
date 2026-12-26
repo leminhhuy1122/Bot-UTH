@@ -28,7 +28,7 @@ PROJECT_AND_SCHOOL_KNOWLEDGE = [
         "answer": (
             "**Dự án Cổng Sinh Viên & Trợ Lý Ảo AI Agent UTH** (đề tài Học kỳ Doanh nghiệp HK1 2026-2027) là hệ sinh thái học vụ số kết hợp Trợ lý AI thông minh phục vụ Trường ĐH Giao thông Vận tải TP.HCM (UTH):\n"
             "- **Mục tiêu**: Giảm tải cho Phòng Đào tạo & CTSV, giúp sinh viên/phụ huynh tra cứu tức thì lịch học, điểm GPA/CPA, công nợ, bài tập Elearning và quy chế UTH 24/7.\n"
-            "- **Địa chỉ trực tuyến**: Website [https://botuth.xyz](https://botuth.xyz) (Vercel) | API Backend: [https://bot-uth.onrender.com](https://bot-uth.onrender.com) | Swagger Docs: `/docs`."
+            "- **Địa chỉ trực tuyến**: Website [https://botuth.xyz](https://botuth.xyz) (Vercel) | API Backend: [https://api.botuth.xyz](https://api.botuth.xyz) | Swagger Docs: `/docs`."
         ),
     },
     {
@@ -42,7 +42,7 @@ PROJECT_AND_SCHOOL_KNOWLEDGE = [
         "answer": (
             "Tech Stack chính thức của dự án **Cổng Sinh Viên & Trợ Lý Ảo UTH**:\n"
             "- **Frontend**: React 19, TypeScript, Tailwind CSS v4, Vite 8, Lucide React Icons (deploy trên Vercel).\n"
-            "- **Backend**: Python FastAPI, Uvicorn ASGI Server, Pydantic v2, SQLAlchemy 2.0 (deploy trên Render).\n"
+            "- **Backend**: Python FastAPI, Uvicorn ASGI Server, Pydantic v2, SQLAlchemy 2.0 (deploy trên VPS Ubuntu).\n"
             "- **Cơ sở dữ liệu**: Neon.tech Serverless PostgreSQL (hỗ trợ `pgvector`) + tự động fallback SQLite cục bộ (`uth_portal.db`).\n"
             "- **Trí tuệ nhân tạo & Bảo mật**: Google Gemini Streaming + Python NLP/RAG Engine, Bcrypt + PyJWT (HS256)."
         ),

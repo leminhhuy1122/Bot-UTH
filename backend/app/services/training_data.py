@@ -457,7 +457,7 @@ UTH_TRAINING_CORPUS = [
         "keywords": ["dự án", "mục tiêu dự án", "học kỳ doanh nghiệp", "botuth", "uth assistant", "giới thiệu dự án"],
         "content": (
             "Dự án Cổng Sinh Viên & Trợ Lý Ảo AI Agent UTH (đề tài Học kỳ Doanh nghiệp HK1 2026-2027) được triển khai tại https://botuth.xyz "
-            "và Backend API https://bot-uth.onrender.com (/docs). Hệ thống giúp sinh viên và phụ huynh UTH tra cứu 24/7 điểm GPA/CPA, tiến độ tín chỉ, "
+            "và Backend API https://api.botuth.xyz (/docs). Hệ thống giúp sinh viên và phụ huynh UTH tra cứu 24/7 điểm GPA/CPA, tiến độ tín chỉ, "
             "thời khóa biểu, công nợ học phí, bài tập Elearning và quy chế đào tạo."
         )
     },
