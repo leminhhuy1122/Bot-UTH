@@ -52,6 +52,8 @@ def main():
         import asyncio
         llm.return_value = "Lực đẩy bằng trọng lượng tàu."
         assert llm.return_value == asyncio.run(agent.check_explanation("Lực đẩy lớn hơn trọng lượng tàu", ["Vì sao tàu nổi?"], "guest"))
+        llm.return_value = "Bản nháp đúng. Lực đẩy bằng trọng lượng tàu."
+        assert "nháp" not in asyncio.run(agent.check_explanation("Lực đẩy lớn hơn trọng lượng tàu", ["Vì sao tàu nổi?"], "guest"))
         llm.return_value = '{"mode":"records","tools":["SCHEDULE"]}'
         assert "B1.105" in ask("Mình học thứ 5 ở phòng nào, thầy nào dạy vậy?")[0]
         llm.return_value = '{"mode":"records","tools":["ASSIGNMENTS"]}'

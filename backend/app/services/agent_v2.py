@@ -289,16 +289,18 @@ async def check_explanation(text, questions, role):
     # A floating body at rest is in equilibrium. Reject common simplification errors.
     context = d.norm(" ".join(questions[-4:]))
     if (re.search(r"\b(tau|thuyen|vat)\b.*\bnoi\b", context)
-            and re.search(r"(?:luc day|luc nay|nuoc do).{0,70}(?:lon hon|to hon|manh hon|vuot qua).{0,30}(?:trong luong|suc nang|trong luc)", d.norm(text))
+            and re.search(r"(?:luc day|luc nay|nuoc do)[^.!?]{0,40}(?:lon hon|to hon|manh hon|vuot qua)[^.!?]{0,30}(?:trong luong|suc nang|trong luc)", everyday.clean(text))
             and not re.search(r"\b(thung|lo nho|nuoc tran|chim xuong|dang di len)\b", d.norm(questions[-1]))):
         try:
             async with asyncio.timeout(8):
                 revised = await ai.generate_response(
-                    prompt=json.dumps({"question": questions[-1], "draft": text}, ensure_ascii=False),
-                    system_instruction=everyday.GENERAL_SYSTEM + " Hãy sửa bản nháp cho đúng nguyên lý cân bằng. "
+                    prompt=json.dumps({"question": questions[-1], "topic": questions[0]}, ensure_ascii=False),
+                    system_instruction=everyday.GENERAL_SYSTEM + " Chỉ trả câu trả lời cuối cùng, tối đa ba câu. Không bình luận về cách trả lời. "
                     "Vật nổi yên chịu lực đẩy bằng trọng lượng. Giữ mức diễn đạt mà người dùng yêu cầu.",
                     max_tokens=620, role=role, use_cache=False)
-            if everyday.safe_general_reply(revised) and re.search(r"\b(?:bang|can bang)\b", d.norm(revised)):
+            if (everyday.safe_general_reply(revised)
+                    and re.search(r"\b(?:luc day|nuoc day).{0,55}\bbang\b.{0,25}(?:trong luong|suc nang|trong luc)", d.norm(revised))
+                    and not re.search(r"ban nhap|trau chuot|sua lai|lon hon trong luong|trong luong binh quan", d.norm(revised))):
                 return revised
         except (TimeoutError, OSError):
             pass
