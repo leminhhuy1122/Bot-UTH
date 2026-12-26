@@ -52,18 +52,26 @@ export interface StudentDashboardPayload {
 /**
  * Tải trọn bộ dữ liệu Dashboard (hồ sơ, lịch học, bảng điểm, bài tập) trong 1 request duy nhất
  */
-export async function getStudentDashboard(): Promise<StudentDashboardPayload | null> {
+export async function getStudentDashboard(onUnauthorized: () => void): Promise<StudentDashboardPayload | null> {
+  const token = localStorage.getItem('uth_jwt_token');
+  if (!token) {
+    onUnauthorized();
+    return null;
+  }
   const cacheKey = getCacheKey('dashboard');
   const cached = getFromCache<StudentDashboardPayload>(cacheKey);
   if (cached) return cached;
 
   try {
     const res = await fetch(`${API_BASE}/dashboard`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeader(),
-      },
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${token}` },
     });
+    if (token !== localStorage.getItem('uth_jwt_token')) return null;
+    if (res.status === 401) {
+      onUnauthorized();
+      return null;
+    }
 
     if (!res.ok) {
       throw new Error(`HTTP error ${res.status}`);
@@ -71,6 +79,7 @@ export async function getStudentDashboard(): Promise<StudentDashboardPayload | n
 
     const json = await res.json();
     if (json.success && json.data) {
+      if (token !== localStorage.getItem('uth_jwt_token')) return null;
       const payload = json.data as StudentDashboardPayload;
       saveToCache(cacheKey, payload);
       if (payload.profile) saveToCache(getCacheKey('profile'), payload.profile);

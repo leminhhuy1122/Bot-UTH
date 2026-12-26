@@ -149,7 +149,7 @@ function AppContent() {
               onGoToLogin={() => navigateTo('login')} 
               onGoToPublic={() => navigateTo('public')} 
             />
-          ) : currentView === 'portal' && isLoggedIn ? (
+          ) : currentView === 'portal' && role === 'student' ? (
             <DashboardView 
               onLogout={handleLogout} 
               onGoToPublicPortal={() => navigateTo('public')}
@@ -164,7 +164,7 @@ function AppContent() {
               currentStudent={session?.student}
               onBackToDashboard={() => navigateTo(isLoggedIn ? 'portal' : 'login')}
             />
-          ) : currentView === 'login' ? (
+          ) : currentView === 'login' || currentView === 'portal' ? (
             <LoginView 
               onLoginSuccess={handleLoginSuccess} 
               onContinueAsGuest={() => navigateTo('public')}

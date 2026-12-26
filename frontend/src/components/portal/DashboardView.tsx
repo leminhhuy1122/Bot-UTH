@@ -43,7 +43,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onLogout,
   onGoToPublicPortal
 }) => {
-  const { session, updateStudentProfile } = useAuth();
+  const { session, updateStudentProfile, expireSession } = useAuth();
   const initialStudent = session.student || initialStudentProfile;
 
   // Quản lý thông tin sinh viên hiển thị động (hỗ trợ cập nhật avatar tức thì)
@@ -188,7 +188,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       setIsLoadingDashboard(true);
     }
 
-    getStudentDashboard()
+    getStudentDashboard(() => { if (isMounted) expireSession(); })
       .then((dash) => {
         if (!isMounted || !dash) return;
         const profData = dash.profile;

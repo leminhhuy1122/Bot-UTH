@@ -61,8 +61,6 @@ export async function logoutApi(): Promise<void> {
     await fetch(apiUrl('/api/v1/auth/logout'), { method: 'POST' });
   } catch (e) {
     console.warn('Lỗi logout API:', e);
-  } finally {
-    localStorage.removeItem('uth_jwt_token');
   }
 }
 

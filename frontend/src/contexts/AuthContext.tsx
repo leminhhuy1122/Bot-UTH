@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { StudentProfile } from '../types/uth';
+import { timedFetch } from '../services/backendStatus';
+import { clearStudentCache } from '../services/studentService';
 import { initialStudentProfile } from '../data/mockData';
 import { loginApi, quickLoginApi, logoutApi, verifyParentApi } from '../services/authService';
 
@@ -26,6 +28,8 @@ interface AuthContextType {
   continueAsGuest: () => void;
   updateStudentProfile: (updatedProfile: Partial<StudentProfile>) => void;
   logout: () => void;
+  sessionExpired: boolean;
+  expireSession: () => void;
 }
 
 const GUEST_SESSION: UserSession = {
@@ -55,8 +59,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return GUEST_SESSION;
   });
 
+  const [restore, setRestore] = useState<'checking' | 'offline' | 'done'>(
+    () => session.role === 'student' ? 'checking' : 'done',
+  );
+  const [sessionExpired, setSessionExpired] = useState(false);
+
+  // Verify the saved identity before mounting any student view, even with fresh cached data.
+  useEffect(() => {
+    if (restore !== 'checking') return;
+    let active = true;
+    const token = localStorage.getItem('uth_jwt_token');
+    async function verify() {
+      if (!token) return expireSession();
+      try {
+        const { response, data } = await timedFetch('/api/v1/auth/me', {
+          headers: { Authorization: `Bearer ${token}` },
+        }, 20000);
+        if (!active) return;
+        if (token !== localStorage.getItem('uth_jwt_token')) return window.location.reload();
+        if (response.status === 401 || (response.ok && data?.authenticated === false)) {
+          return expireSession();
+        }
+        if (!response.ok || data?.authenticated !== true) throw new Error('Session unavailable');
+        if (data.user?.role !== 'student' || !data.student?.mssv ||
+            data.student.mssv !== session.student?.mssv) return expireSession();
+        setSession(prev => ({ ...prev, student: data.student, fetchedAt: 0 }));
+        setRestore('done');
+      } catch {
+        if (active) setRestore('offline');
+      }
+    }
+    void verify();
+    return () => { active = false; };
+  }, [restore]);
+
   // Tự động kiểm tra và đồng bộ Token hợp lệ cho Admin nếu đang trong phiên Admin
   useEffect(() => {
+    if (session.role !== 'guest' && restore === 'done') setSessionExpired(false);
     if (session.role === 'admin') {
       const currentAdminToken = localStorage.getItem('uth_admin_jwt_token');
       if (!currentAdminToken) {
@@ -213,7 +252,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
-    logoutApi();
+    clearStudentCache();
+    void logoutApi();
     try {
       localStorage.removeItem('uth_user_role');
       localStorage.removeItem('uth_session_auth');
@@ -241,9 +281,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSession(GUEST_SESSION);
   };
 
+  function expireSession() {
+    clearStudentCache();
+    continueAsGuest();
+    setSessionExpired(true);
+    setRestore('done');
+    window.history.replaceState(null, '', '/login');
+  }
+
+  if (restore !== 'done') {
+    return <main role="status" className="p-8 text-center text-teal-800">
+      {restore === 'checking' ? 'Đang xác minh phiên đăng nhập…' : (
+        <>
+          <p>Chưa thể kết nối để xác minh phiên đăng nhập.</p>
+          <button className="mt-3 underline" onClick={() => setRestore('checking')}>Thử lại</button>
+        </>
+      )}
+    </main>;
+  }
+
   return (
     <AuthContext.Provider
       value={{
+        sessionExpired, expireSession,
         role: session.role,
         session,
         isLoggedIn: session.role === 'student' || session.role === 'admin' || session.role === 'parent',

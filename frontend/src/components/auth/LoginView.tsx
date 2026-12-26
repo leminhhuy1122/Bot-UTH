@@ -17,7 +17,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   onGoToParentPortal,
   onGoToPayment 
 }) => {
-  const { loginAsStudent } = useAuth();
+  const { loginAsStudent, sessionExpired } = useAuth();
   const { showToast } = useToast();
   const [username, setUsername] = useState('056205001234');
   const [password, setPassword] = useState('123456');
@@ -27,7 +27,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [showPlagiarismModal, setShowPlagiarismModal] = useState(false);
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [errorMessage, setErrorMessage] = useState('');
+  const [errorMessage, setErrorMessage] = useState(sessionExpired ? 'Phiên đăng nhập không còn hợp lệ. Bạn đăng nhập lại nhé.' : '');
   const [bgLoaded, setBgLoaded] = useState(false);
 
   const prefetchDashboard = () => {
