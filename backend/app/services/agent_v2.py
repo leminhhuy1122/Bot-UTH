@@ -350,9 +350,17 @@ def portal_questions(q, role, student, kb):
 
 
 async def respond(query, history, role, student, kb, public_reply, config):
+    from backend.app.services import conversation_help
+    q = " ".join(d.norm(d.active_request(query)).split())
+    priority = conversation_help.priorities(q, student, role)
+    if priority:
+        text, target, engine = await conversation_help.advise(priority, q, safe_input)
+        return d.Answer("PRIORITIES", text), (text, nav.action(target)), engine
+    explanation = await conversation_help.explain(query, history, role, student, safe_input)
+    if explanation:
+        return explanation
     recent, course = memory(history, student)
     choice = await plan(query, role, student, recent, course)
-    q = " ".join(d.norm(d.active_request(query)).split())
     guide = nav.guide(query, history) if role == "student" else None
     model = ai.last_model.get() if choice else None
     engine = f"UTH Agent / {model}" if choice else "UTH Dialogue"

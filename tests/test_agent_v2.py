@@ -107,6 +107,26 @@ def main():
         history.append({"role":"model", "text":"Cổng chưa có lịch xác nhận cho tuần sau."})
         text, meta = ask("Còn thứ 3 thì sao?", stream=True)
         assert meta["intent"] == "SCHEDULE" and "Thứ 3" in text and "Thứ 2" not in text
+        history.clear()
+        llm.return_value = "Ví dụ, thân tàu rỗng giúp tàu chiếm chỗ của nhiều nước."
+        assert "thân tàu" in ask("Ngoài chuyện trường UTH, mình hỏi chút: tại sao tàu thép nổi?", True, True)[0]
+        assert "UTH" not in llm.await_args.args[0]
+        assert "thân tàu" in ask("Đâu có hỏi học bổng! Tại sao tàu thép nổi?", True)[0]
+        assert "học bổng" not in llm.await_args.args[0]
+        llm.return_value = "Mình chưa có đủ dữ kiện. Bạn biết diện tích mặt đường nước không?"
+        assert "diện tích" in ask("Vậy tàu chìm sâu thêm bao nhiêu cm?", True)[0]
+        llm.return_value = "Nếu diện tích gần như không đổi thì tàu chìm thêm khoảng 20 cm."
+        assert "Kỹ thuật tàu thủy" in ask("Giả sử diện tích 1200 m2, vậy chìm thêm bao nhiêu cm? Mà tiện hỏi ngành tàu thủy ở UTH?", True)[0]
+        history.clear()
+        llm.return_value = "Bạn thử tập nói trong 5 phút."
+        assert "5 phút" in ask("Mai tập thuyết trình lần đầu thì nên tập sao cho đỡ run?", True)[0]
+        llm.reset_mock()
+        assert "hạn" in ask("Mình bị rớt môn với nợ học phí, nên xử lý cái nào trước?")[0]
+        assert llm.await_count == 1 and sid not in str(llm.await_args)
+        llm.return_value = "Ưu tiên việc sắp hết hạn. Hạn đóng học phí và đăng ký học lại là ngày nào?"
+        assert "Ưu tiên việc" in ask("Nên ưu tiên học lại hay đóng học phí?")[0]
+    from backend.app.services.study_coach import safe_suggestion
+    assert not safe_suggestion('Bạn mở giáo trình và đọc "Công thức')
     print("Agent v2 OK")
 
 if __name__ == "__main__":

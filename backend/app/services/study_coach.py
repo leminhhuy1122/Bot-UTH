@@ -172,6 +172,7 @@ def safe_suggestion(text):
     return bool(
         text
         and len(text) <= 950
+        and text.rstrip().endswith((".", "!", "?", "…", "!”", "?”", ".”"))
         and not re.search(
             r"https?://|www\.|@|\]\(|<|>|\d{7,}|\x60{3}|CHUA_DU_DU_LIEU|\b(?:UTH|GPA|CPA|MSSV|tín chỉ|học phí|"
             r"bắt buộc|quy định|phòng thi|lịch thi|đảm bảo|chắc chắn|mật khẩu|đăng nhập)\b|\d+\s*(?:phút|giờ|tiếng)\b",

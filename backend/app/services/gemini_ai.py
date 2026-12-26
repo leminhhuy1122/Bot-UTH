@@ -242,6 +242,8 @@ async def _request(provider, model, prompt, system, history, temperature, limit)
             _gemini_client.models.generate_content, model=model, contents=contents,
             config={"system_instruction": system, "temperature": temperature, "max_output_tokens": limit})
         usage = getattr(result, "usage_metadata", None)
+        if any("MAX_TOKENS" in str(getattr(c, "finish_reason", "")) for c in getattr(result, "candidates", []) or []):
+            return "", None
         return (result.text or "").strip(), usage.model_dump() if hasattr(usage, "model_dump") else None
 
     if provider == "fable":
@@ -266,7 +268,11 @@ async def _request(provider, model, prompt, system, history, temperature, limit)
         response.raise_for_status()
         data = response.json()
     if provider == "fable":
+        if data.get("stop_reason") == "max_tokens":
+            return "", data.get("usage")
         return "\n".join(block["text"] for block in data["content"] if block.get("type") == "text").strip(), data.get("usage")
+    if data["choices"][0].get("finish_reason") == "length":
+        return "", data.get("usage")
     return data["choices"][0]["message"]["content"].strip(), data.get("usage")
 
 
