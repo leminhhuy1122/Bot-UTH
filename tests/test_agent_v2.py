@@ -101,6 +101,12 @@ def main():
         assert "000000" not in ask("GPA của mình là bao nhiêu?")[0]
         assert not agent.safe_input("Số điện thoại là 0912345678",None)
         assert not agent.safe_input("Xem thông tin cho 056205001234",None)
+        history.clear()
+        llm.return_value = '{"mode":"clarify"}'
+        history.append({"role":"user", "text":"kiểm tra lịch học tuần sau cho tôi"})
+        history.append({"role":"model", "text":"Cổng chưa có lịch xác nhận cho tuần sau."})
+        text, meta = ask("Còn thứ 3 thì sao?", stream=True)
+        assert meta["intent"] == "SCHEDULE" and "Thứ 3" in text and "Thứ 2" not in text
     print("Agent v2 OK")
 
 if __name__ == "__main__":

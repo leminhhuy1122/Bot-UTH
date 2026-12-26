@@ -260,6 +260,12 @@ def contextual_facts(query, q, history, role, student, kb):
     if not student:
         return None
     previous = next((d.norm(t["text"]) for t in reversed(history) if t["role"] == "user"), "")
+    # A short weekday can be ambiguous to a planner that cannot see private turns.
+    if (d.weekdays(q) or "tuan" in q.split()) and re.search(r"tuan|lich hoc|thoi khoa bieu", previous):
+        turns = [d._calendar_query(t["text"]) for t in reversed(history[-12:]) if t["role"] == "user"]
+        scoped = d.weekly_answer(d._calendar_query(query), previous, student, parent, d.now_vn().date(), d._session, recent=turns)
+        if scoped:
+            return d.Answer("SCHEDULE", scoped)
     if "hoc lai" in q and "cpa" in q and "tinh" in q:
         return d._focused_facts("diem f hoc lai tinh diem", student, kb, parent)
     if "chua dong" in q and re.search("khoa portal|huy lop", q) and re.search("hoc phi|dong .*khoan|thanh toan", previous):
