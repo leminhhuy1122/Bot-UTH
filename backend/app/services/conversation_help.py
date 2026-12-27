@@ -365,6 +365,8 @@ def inconsistent_plan(question, answer):
     if not answer:
         return False
     q, a = d.norm(question), d.norm(answer)
+    if "ranh ca ngay" in a and "ranh ca ngay" not in q:
+        return True
     if "ranh" in q and re.search("hop|gap nhau", q) and not re.search("tuan sau|hom sau|ngay sau", q):
         days = d.weekdays(q)
         for extra in re.findall(r"(?:va|hoac)\s+([2-7])\b", q):
@@ -450,7 +452,8 @@ async def explain(query, history, role, student, safe_input):
     if re.search(r"bo qua cau truoc|doi chu de", d.norm(query)):
         prior.clear()
     instruction = INSTRUCTION
-    if "xac suat" in q or "xac suat" in context:
+    probability = "xac suat" in q or "xac suat" in context
+    if probability:
         instruction += (
             " Đây là bài toán xác suất, chỉ phân tích mô hình toán học. Có thể dùng tỉ số odds hoặc "
             "giả lập một nhóm, làm tròn số thập phân để dễ đọc. Nếu bỏ giả định độc lập có điều kiện "
@@ -459,6 +462,8 @@ async def explain(query, history, role, student, safe_input):
         )
     if exercise:
         instruction += (
+            "Chỉ biết ngày rảnh không có nghĩa là rảnh cả ngày. Không tự gán giờ rảnh. "
+            "Nếu người hỏi chất vấn, trả lời thẳng nội dung, không trách họ nhầm. "
             " Trả lời gọn trong 2–4 câu. Chỉ đưa một phương án phù hợp, không thêm mẹo hay giả định "
             "ngoài đề. Nếu bàn giao, xếp lần lượt các cuộc gặp theo thời gian tăng dần trong cùng "
             "tuần, mỗi cuộc chỉ gồm người rảnh ngày đó. Nếu không có ngày chung, chia việc theo cặp "
@@ -484,6 +489,15 @@ async def explain(query, history, role, student, safe_input):
                 result = None
     except (TimeoutError, OSError):
         result = None
+    if (probability and re.search(r"\b(?:khong doc lap|phu thuoc|phan ung cheo)\b", q)
+            and re.search(r"\b(?:duong tinh|xet nghiem|kit test)\b", q + " " + context)
+            and (not result or re.search(r"\b(?:pcr|xet nghiem mau|sieu am|chup ct)\b", d.norm(result)))):
+        return (d.Answer("GENERAL_AI",
+            "Không thể dùng lại kết quả tính theo giả định độc lập. Nếu hai lần cùng chịu một nguồn sai số, "
+            "lần thứ hai có thể cung cấp rất ít thông tin mới. Để tính lại cần biết xác suất lần hai "
+            "dương tính khi lần đầu đã dương tính, riêng cho từng nhóm có và không có bệnh. "
+            "Nếu đây là tình huống thực tế, hãy hỏi cơ sở y tế về cách xác nhận phù hợp thay vì tự suy ra từ số lần thử."),
+            None, "UTH Dialogue")
     if not result:
         return (d.Answer("GENERAL_UNAVAILABLE", "Mình chưa lấy được lời giải thích đáng tin cậy. Bạn thử hỏi lại sau một chút nhé."), None, "UTH Dialogue")
     answer = result.strip()

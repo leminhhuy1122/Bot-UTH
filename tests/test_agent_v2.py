@@ -142,6 +142,9 @@ def main():
         llm.return_value = "Không đủ dữ kiện nếu hai lần phụ thuộc."
         assert "phụ thuộc" in ask("Nhưng nếu cùng một cảm biến lỗi, không độc lập nữa, con số trước còn đúng không?", True, True)[0]
         assert "thiết bị" in llm.await_args.args[0]
+        llm.return_value = "Nên làm PCR."
+        text, meta = ask("Bài xác suất xét nghiệm: hai lần dương tính không độc lập thì sao?", True, True)
+        assert "PCR" not in text and "từng nhóm" in text and meta["engine"] == "UTH Dialogue"
         history.clear()
         llm.return_value = "Trong email bạn có thể viết: Could we move our meeting to Friday?"
         assert "Friday" in ask("Sửa lỗi ngữ pháp trong email này: Please reply me fast.", True)[0]
@@ -195,6 +198,7 @@ def main():
         history.clear()
         assert "Phòng Đào tạo" in ask("Nếu muốn xin gia hạn học phí thì nộp ở phòng nào?")[0]
     from backend.app.services import conversation_help as ch
+    assert ch.inconsistent_plan("An rảnh thứ 2", "An rảnh cả ngày thứ 2.")
     assert ch.inconsistent_plan("10 câu mỗi câu 2 phút", "Làm 20 câu.")
     assert ch.inconsistent_plan("An rảnh thứ 2 và 4, Bình chỉ họp thứ 4", "Họp thứ 5.")
     assert ch.inconsistent_plan("An rảnh thứ 2 và 4, Bình họp thứ 4", "Thứ 4 chốt, sau đó gặp vào thứ 2.")
