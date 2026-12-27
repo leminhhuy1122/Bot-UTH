@@ -6,9 +6,65 @@ import re
 from backend.app.services import dialogue as d, everyday, gemini_ai as ai
 
 
+def funding_options(query, q, student):
+    """Use a stated budget only, never assume every amount mentioned is cash."""
+    debt = student.get("debtAmount")
+    amounts = list(re.finditer(r"\b(\d{1,3}(?:[.,]\d{1,3})?)\s*(triệu|trieu|tr)\b", query.lower()))
+    if not debt or not amounts:
+        return ""
+    budgets = [m for m in amounts if re.search(
+        r"(?:co|voi|duoc|gom|gui len|xoay|du|con lai|ngan sach)(?: khoang| du| tam| dung| moi)*$",
+        d.norm(query[:m.start()]).strip())]
+    if not budgets:
+        return ""
+    available = round(float(budgets[-1][1].replace(",", ".")) * 1000000)
+    delta = available - debt
+    balance = f"thiếu **{-delta:,.0f} VNĐ**" if delta < 0 else f"dư **{delta:,.0f} VNĐ**" if delta else "vừa đủ"
+    reply = f"Với {available:,.0f} VNĐ, nếu chỉ tính học phí {debt:,.0f} VNĐ thì bạn {balance}."
+    fees = student.get("otherFees") or []
+    if fees and re.search("phi khac|bhyt|bao hiem", q) and all(f.get("debtAmount") is not None for f in fees):
+        extra = sum(f["debtAmount"] for f in fees)
+        if "phi khac" in q and extra > delta:
+            reply += f" Tính cả phí khác, tổng cần đóng là **{debt + extra:,.0f} VNĐ**, còn thiếu **{extra - delta:,.0f} VNĐ**."
+        health = sum(f["debtAmount"] for f in fees if (f.get("code") or "").upper().startswith("BHYT"))
+        if health and re.search("bhyt|bao hiem y te", q) and available >= health:
+            reply += f" Nếu đóng BHYT {health:,.0f} VNĐ trước thì còn {available - health:,.0f} VNĐ"
+            reply += f", thiếu {health - delta:,.0f} VNĐ cho học phí." if delta < health else ", vẫn đủ học phí."
+            if 0 <= delta < health:
+                reply += " Nếu học phí đến hạn trước và chưa được duyệt gia hạn, mình nghiêng về đóng đủ học phí trước. Hãy đối chiếu hạn BHYT trước khi quyết định."
+    return reply + "\n\n"
+
+
+def deadline_help(query, q, student, role, previous, kb):
+    """Separate a request for an extension from a query about overdue work."""
+    if not re.search("gia han|dong mot phan|tra tung phan|chia dot|xin khat", q):
+        return None
+    if not (re.search(r"hoc phi|cong no|dong tien|no tien", q) or (
+        "gia han" in q and re.search("hoc phi|cong no", previous) and "gia han bai" not in q
+    )):
+        return None
+    if re.search("bao tri|loi he thong|khong can|khong hoi|gia han (?:sach|bai|the)", q):
+        return None
+    doc = next((row for row in kb if "xin gia han thoi gian nop hoc phi" in d.norm(row.get("answer") or "")), None)
+    sources = (doc["question"],) if doc else ()
+    reply = ("Khi gặp khó khăn tài chính đột xuất, bạn có thể gửi **đơn xin gia hạn nộp học phí** đến "
+             "**Phòng Công tác sinh viên** hoặc **Phòng Đào tạo** để được xem xét. "
+             "Nên gửi trước hạn, nêu lý do, số tiền có thể đóng và ngày dự kiến thanh toán phần còn lại. "
+             "Hãy xin xác nhận về thời hạn mới và quyền truy cập cổng. Nộp đơn chưa có nghĩa là đã được duyệt.")
+    if student and role == "student":
+        reply = funding_options(query, q, student) + reply
+        if re.search("bai tap|bai nao|chua nop bai|deadline", q):
+            tasks = d.coursework("bai tap chua nop co han som nhat", "", "", student, False)
+            if tasks:
+                reply += "\n\n**Bài tập**\n" + tasks.text
+                if "quá hạn" in tasks.text.lower():
+                    reply += " Hỏi giảng viên ngay xem còn được nộp muộn không."
+    return d.Answer("TUITION_EXTENSION", reply, sources)
+
+
 def priorities(q, student, role):
     if not student or role != "student" or not re.search(
-        r"uu tien|nen .{0,70}truoc|cai nao truoc|lam gi truoc|xu ly truoc", q
+        r"uu tien|nen xu ly (?:the nao|sao)|(?:ket|xoay|thieu) tien|nen .{0,70}truoc|cai nao truoc|lam gi truoc|xu ly truoc", q
     ):
         return None
     if not re.search(r"no tien|dong tien|hoc phi|phi khac|cong no|nop tien", q):
@@ -36,6 +92,12 @@ def priorities(q, student, role):
                 "Sau đó vào **Tra cứu công nợ** xem hạn từng khoản. Nếu một khoản đến hạn ngay, xử lý ngay trong hôm nay.",
                 "elearning", bool(due))
     facts = f"Bạn còn **{debt:,.0f} VNĐ** học phí. " if debt else ""
+    if "phi khac" in q and fees:
+        extra = sum(f["debtAmount"] for f in fees)
+        facts += f"Ngoài ra còn **{len(fees)} khoản phí khác** tổng cộng **{extra:,.0f} VNĐ**. "
+    if re.search("mot phan|khong du|ket tien|xoay|chua du", q):
+        facts += ("Nếu chỉ đóng được một phần, hãy hỏi Phòng Kế hoạch Tài vụ ngay khoản nào ảnh hưởng tới đăng ký "
+                  "và có thể chia đợt không. Đừng mặc định đóng một phần là đủ để đăng ký.\n\n")
     return (facts, "Mình sẽ kiểm tra **hạn đóng tiền** và **hạn đăng ký học lại** ngay, rồi xử lý việc hết hạn trước. "
             "Nếu cổng báo công nợ đang chặn đăng ký, hãy xử lý khoản đó hoặc hỏi phòng phụ trách về gia hạn trước. "
             "Nếu vẫn đăng ký được và lớp sắp khóa, hãy đăng ký học lại trước để tránh lỡ đợt.\n\n"
@@ -86,12 +148,19 @@ def public_part(text):
     # Remove discarded clauses locally. The assistant transcript is never forwarded.
     parts = re.split(r"[!?:]\s*|(?:mình đang hỏi|mình muốn hỏi|ý mình là)\s*", text, flags=re.I)
     question = text
+    if ":" in text:
+        preface, subject = text.split(":", 1)
+        if re.search("kien thuc|hoi .*chut|ngoai (?:chuyen|van de)|truoc het|dang hoi|hoi .*ngan gon|hoi lai|thuong mai quoc te", d.norm(preface)) and len(subject.strip()) >= 12:
+            question = subject
     for part in parts:
         if TOPIC.search(d.norm(part)) and (EXPLAIN.search(d.norm(part)) or "cong uoc" in d.norm(part)):
             question = text[text.index(part):]
             break
     question = re.sub(r"^(?:bỏ qua|thôi bỏ qua)[^.?!]+[.?!]\s*", "", question, flags=re.I)
     question = re.sub(r"\b(?:mình|em|tôi) bị (?:rớt|trượt)\b", "", question, flags=re.I)
+    # A place can describe a constraint on practice rather than a campus inquiry.
+    if re.search(r"cach nao khac|noi nho|tap thu|cau mo dau|de bot run", d.norm(question)):
+        question = re.sub(r"\b(?:ký túc xá|ktx|thư viện)\b", "chỗ mình", question, flags=re.I)
     return question.strip()
 
 
@@ -100,9 +169,20 @@ INSTRUCTION = everyday.GENERAL_SYSTEM + (
     "Nếu xin ví dụ, bắt buộc có tình huống cụ thể và giải thích. Nếu hỏi số, đưa phép tính, đơn vị, kết quả. "
     "Phân biệt khối lượng và trọng lượng. Với vật nổi cân bằng, lực đẩy luôn bằng trọng lượng; "
     "so sánh thể tích nước bị chiếm chỗ khi đổi môi trường. Thiếu dữ kiện thì hỏi đúng dữ kiện cần bổ sung. "
+    "Không tự đổi tên hay ý nghĩa các khoản chi phí. Nếu có nhiều cách hiểu, nêu giả định trước khi tính. "
+    "Phân biệt người chịu rủi ro với việc được bảo hiểm chi trả. "
     "Với ví dụ pháp lý chỉ nêu tình huống giả định, yếu tố cần kiểm tra. Không khẳng định tư cách tham gia "
     "điều ước, căn cứ luật hoặc trách nhiệm bồi thường khi chưa có nguồn. Trả lời trọn câu, tối đa 130 từ."
 )
+
+
+def topic_text(text):
+    # "điểm khác biệt" is not an academic grade, and "trường hợp" is not a campus.
+    return re.sub(r"\b(?:diem (?:khac biet|cot loi|chung|giong nhau|manh|yeu)|truong hop|uu diem|nhuoc diem|thoi diem|dac diem|quan diem)\b", " ", d.norm(text))
+
+
+def concept(text):
+    return bool(re.search(r"\b(?:khac (?:nhau|gi|.* o)|so sanh|phan biet|khai niem|nguyen ly|vi du|tai sao|vi sao|giai thich|dieu kien .* va |rui ro|tinh huong|kien thuc pho thong)\b", text))
 
 
 async def explain(query, history, role, student, safe_input):
@@ -113,7 +193,7 @@ async def explain(query, history, role, student, safe_input):
     if len(split) == 2 and not ("nganh" in d.norm(split[1]) and "tau thuy" in d.norm(split[1])):
         return None
     question = public_part(split[0])
-    q = d.norm(question)
+    q = topic_text(question)
     if ACADEMIC.search(q) or re.search(r"\b(?:uth|truong(?! hop)|co so|chinh sach|nhap hoc|lien he|thu tuc|tot nghiep)\b", q):
         return None
     if not safe_input(question, student) or len(q) < 5:
@@ -123,18 +203,28 @@ async def explain(query, history, role, student, safe_input):
         if item["role"] != "user":
             continue
         part = public_part(item["text"])
-        key = d.norm(part)
+        key = topic_text(part)
         if (not safe_input(part, student) or everyday.PRIVATE.search(key) or ACADEMIC.search(key)
-                or not (TOPIC.search(key) or everyday.public_question(part, related=True))):
+                or not (TOPIC.search(key) or concept(key) or everyday.public_question(part, related=True))):
             break
         prior.append(part[:400])
         if len(prior) == 3:
             break
     context = d.norm(" ".join(prior))
+    refine = re.search(
+        r"\b(?:cach nao khac|cach khac|cho minh thu|cau mo dau|noi ngan hon|lam mau|thu lai|"
+        r"vi du khac|doi vi du|giai thich lai|cho minh mot vi du|nhung neu|du kien|con neu)\b", q
+    )
+    refining_public = prior and refine and not everyday.PRIVATE.search(q) and (
+        TOPIC.search(context) or EXPLAIN.search(context)
+    )
+    new_concept = (question != query.strip() and concept(q) and not everyday.PRIVATE.search(q))
+    continuing = (prior and concept(context) and not everyday.PRIVATE.search(q)
+                  and re.search(r"\b(?:con neu|vi du|gia su|vay|the neu|luc nay|nhung|truong hop|tinh lai|thu hoi|tinh huong|rui ro|tai sao|the thi|neu|the con)\b", q))
     related = TOPIC.search(context) and re.search(
         r"\b(?:gia su|vay|neu|do|nay|vi du|con |them|dung khong|chua hieu|tinh lai|tai sao|giai thich)\b", q)
     practical = re.search(r"\b(?:tap sao|nen tap|nen bat dau|tu dau|de bot|vi du thuc te|vi du cu the|kien thuc pho thong|tinh huong thuc te)\b", q)
-    if not ((practical and not everyday.PRIVATE.search(q) and EXPLAIN.search(q)) or
+    if not (new_concept or continuing or refining_public or (practical and not everyday.PRIVATE.search(q) and EXPLAIN.search(q)) or
             (TOPIC.search(q) and (EXPLAIN.search(q) or related)) or
             (EXPLAIN.search(q) and question != query and everyday.public_question(question, related=True)) or
             (related and re.search(r"bao nhieu|dien tich|tinh lai|vi du|phan tich", q))):

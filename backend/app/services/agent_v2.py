@@ -352,6 +352,11 @@ def portal_questions(q, role, student, kb):
 async def respond(query, history, role, student, kb, public_reply, config):
     from backend.app.services import conversation_help
     q = " ".join(d.norm(d.active_request(query)).split())
+    previous = next((d.norm(t["text"]) for t in reversed(history) if t["role"] == "user"), "")
+    deadlines = conversation_help.deadline_help(query, q, student, role, previous, kb)
+    if deadlines:
+        guide = (deadlines.text, nav.action("service")) if role == "student" else None
+        return deadlines, guide, "UTH Dialogue"
     priority = conversation_help.priorities(q, student, role)
     if priority:
         text, target, engine = await conversation_help.advise(priority, q, safe_input)

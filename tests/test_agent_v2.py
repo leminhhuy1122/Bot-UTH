@@ -120,11 +120,33 @@ def main():
         history.clear()
         llm.return_value = "Bạn thử tập nói trong 5 phút."
         assert "5 phút" in ask("Mai tập thuyết trình lần đầu thì nên tập sao cho đỡ run?", True)[0]
+        llm.return_value = "Mở đầu bằng câu hỏi: Bạn đã dùng bao nhiêu chai nhựa hôm nay?"
+        text, meta = ask("Ký túc xá đông quá, chỉ dám nói nhỏ. Có cách nào khác không? Cho mình thử một câu mở đầu về nhựa.", True, True)
+        assert "chai nhựa" in text and "thuyết trình" in llm.await_args.args[0]
+        assert "ký túc xá" not in llm.await_args.args[0].lower()
         llm.reset_mock()
         assert "hạn" in ask("Mình bị rớt môn với nợ học phí, nên xử lý cái nào trước?")[0]
         assert llm.await_count == 1 and sid not in str(llm.await_args)
         llm.return_value = "Ưu tiên việc sắp hết hạn. Hạn đóng học phí và đăng ký học lại là ngày nào?"
         assert "Ưu tiên việc" in ask("Nên ưu tiên học lại hay đóng học phí?")[0]
+        history.clear()
+        llm.return_value = "FOB và CIF khác nhau ở chi phí."
+        text, meta = ask("Mình tìm hiểu Logistics ở UTH nhưng trước hết hỏi kiến thức chút: FOB khác CIF ở điểm cốt lõi nào về chi phí và rủi ro?", True)
+        assert "FOB" in text and "UTH" not in llm.await_args.args[0]
+        assert "FOB" in ask("Thế còn thời điểm chuyển giao rủi ro thì sao? Cho mình ví dụ.", True, True)[0]
+        history.clear()
+        assert "Phòng Đào tạo" in ask("Nếu muốn xin gia hạn học phí thì nộp ở phòng nào?")[0]
+    from backend.app.services import conversation_help as ch
+    profile = {"debtAmount": 4650000, "otherFees": [
+        {"code":"BHYT23","debtAmount":850500}, {"code":"BHTN","debtAmount":200000},
+        {"code":"SHCT","debtAmount":150000}],
+        "name":"A","assignments":[{"title":"Bài 1", "status":"pending", "courseCode":"LG4011", "deadline":"2026-11-03 23:59"}]}
+    query = "Mình chỉ gom được khoảng 3,5 triệu, muốn gia hạn học phí, bài tập nào gấp?"
+    reply = ch.deadline_help(query, agent.d.norm(query), profile, "student", "", [])
+    assert "1,150,000" in reply.text and "LG4011" in reply.text and "Phòng Công tác" in reply.text, reply
+    query = "Giờ có 5 triệu, nên đóng học phí 4,65 triệu trước hay đóng BHYT trước rồi gia hạn học phí, còn phí khác nữa?"
+    reply = ch.deadline_help(query, agent.d.norm(query), profile, "student", "", [])
+    assert all(n in reply.text for n in ("350,000", "850,500", "500,500", "5,850,500")), reply
     from backend.app.services.study_coach import safe_suggestion
     assert not safe_suggestion('Bạn mở giáo trình và đọc "Công thức')
     print("Agent v2 OK")
