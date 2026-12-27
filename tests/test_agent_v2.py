@@ -138,6 +138,15 @@ def main():
         assert "phụ thuộc" in ask("Nhưng nếu cùng một cảm biến lỗi, không độc lập nữa, con số trước còn đúng không?", True, True)[0]
         assert "thiết bị" in llm.await_args.args[0]
         history.clear()
+        llm.return_value = "Trong email bạn có thể viết: Could we move our meeting to Friday?"
+        assert "Friday" in ask("Sửa lỗi ngữ pháp trong email này: Please reply me fast.", True)[0]
+        assert "Please reply" in llm.await_args.args[0]
+        assert "Friday" in ask("Mình không hỏi chương trình học ở trường đâu. Sửa câu email sau: Please reply me fast.", True, True)[0]
+        assert "ở trường" not in llm.await_args.args[0]
+        from backend.app.services.conversation_help import writing_prompt
+        assert not agent.safe_input(writing_prompt("Sửa câu email này: test@example.org"), None)
+        assert not agent.safe_input(writing_prompt("Email của sinh viên là gì?"), None)
+        history.clear()
         llm.return_value = "Bạn thử tập nói trong 5 phút."
         assert "5 phút" in ask("Mai tập thuyết trình lần đầu thì nên tập sao cho đỡ run?", True)[0]
         llm.return_value = "Mở đầu bằng câu hỏi: Bạn đã dùng bao nhiêu chai nhựa hôm nay?"
@@ -174,6 +183,9 @@ def main():
         history.clear()
         assert "Phòng Đào tạo" in ask("Nếu muốn xin gia hạn học phí thì nộp ở phòng nào?")[0]
     from backend.app.services import conversation_help as ch
+    assert ch.inconsistent_plan("10 câu mỗi câu 2 phút", "Làm 20 câu.")
+    assert ch.inconsistent_plan("An rảnh thứ 2 và 4, Bình chỉ họp thứ 4", "Họp thứ 5.")
+    assert not ch.inconsistent_plan("An rảnh thứ 2 và 4, Bình chỉ họp thứ 4", "Họp thứ 4.")
     profile = {"debtAmount": 4650000, "otherFees": [
         {"code":"BHYT23","debtAmount":850500}, {"code":"BHTN","debtAmount":200000},
         {"code":"SHCT","debtAmount":150000}],
@@ -189,6 +201,18 @@ def main():
     assert all(n in result for n in ("550,000", "300,500", "650,500")), result
     contact = ask("Để nộp đơn xin gia hạn học phí ở Phòng Công tác sinh viên thì đi đến phòng nào và gọi số mấy?")[0]
     assert "A-104" in contact and "3512 0783" in contact and "gia hạn" in contact, contact
+    history.clear()
+    assert "3 tín chỉ" in ask("Mục tiêu kỳ tới kéo CPA lên Xuất sắc để săn học bổng, nên học cải thiện hay tập trung môn mới?")[0]
+    text, meta = ask("Nếu kỳ tới mình học 15 tín chỉ mới, đạt GPA kỳ là 3.8 thì CPA có vượt mốc 3.60 không?", stream=True)
+    assert "3.63" in text and "3.60" in text, text
+    profile.update({"schedule":[{"day":"T7","time":"17:45 - 20:30","campus":"Cơ sở 2"},
+                                {"day":"T2","time":"07:30 - 11:00","campus":"Cơ sở 1"}],
+                    "scholarshipNote":"Học bổng 1.500.000đ"})
+    for q in ["Ý thứ hai, cuối tuần cháu học ở cơ sở nào?", "Ý thứ hai chứ không phải hỏi thứ 2. Thứ 7 cháu học ở cơ sở nào và Chủ nhật nghỉ đúng không?",
+              "Thứ nhất học bổng, thứ hai cuối tuần có đi học không, thứ ba còn học phí hay phí lặt vặt nào chưa đóng?"]:
+        text = ch.weekend_summary(q, profile, "parent").text
+        assert "20:30" in text and "Cơ sở 2" in text and "Chủ nhật" in text and "07:30" not in text, text
+    assert "1.500.000" in text and "4,650,000" in text and "BHYT" in text
     from backend.app.services.study_coach import safe_suggestion
     assert not safe_suggestion('Bạn mở giáo trình và đọc "Công thức')
     print("Agent v2 OK")

@@ -1,9 +1,99 @@
 """Conversation routes for decisions and explanatory questions, before FAQ matching."""
 import asyncio
 import json
+import math
 import re
 
 from backend.app.services import dialogue as d, everyday, gemini_ai as ai
+
+
+def study_strategy(query, student):
+    """Project only new graded credits. Earned credits may differ from GPA weights."""
+    if not student:
+        return None
+    q = d.norm(query)
+    if "cpa" not in q or not re.search(r"\b(?:ky toi|ky sau|mon moi|tin chi moi|tc moi)\b", q):
+        return None
+    if not re.search(r"cai thien|chien luoc|keo cpa|dat gpa|gpa (?:ky|du kien)", q):
+        return None
+    old, credits = student.get("cpa4"), student.get("accumulatedCredits")
+    if not isinstance(old, (float, int)) or not isinstance(credits, (float, int)) or not (0 <= old <= 4 and credits > 0):
+        return None
+    numbers = d.remove_accents(query.lower()).replace(",", ".")
+    new = re.search(r"\b(\d{1,2})\s*(?:tin chi|tc)\s*moi\b|\b(?:ky toi|ky sau) (?:minh |em |chau )?(?:hoc |dang ky )?(\d{1,2})\s*(?:tin chi|tc)\b", numbers)
+    gpa = re.search(r"\bgpa(?: (?:ky|la|du kien|dat|toi|sau|khoang|duoc|bang))*\s*[:=]?\s*(\d+(?:\.\d+)?)\b", numbers)
+    goal = re.search(r"\b(?:moc|muc|len|dat|muc tieu|vuot|keo len)(?: cpa)?\s*(\d\.\d+)\b", numbers)
+    target = float(goal[1]) if goal else (3.6 if "xuat sac" in q else None)
+    if not target and not (new and gpa):
+        return None
+    lines = [f"Tạm tính theo CPA **{old:.2f}/4** và giả định cả **{credits:g} tín chỉ** tích lũy đều tính vào CPA."]
+    if new and gpa:
+        n, grade = int(new[1] or new[2]), float(gpa[1])
+        if not (n > 0 and 0 <= grade <= 4):
+            return d.Answer("GPA", "Bạn kiểm tra lại số tín chỉ mới và GPA dự kiến trên thang 4 nhé.")
+        value = (old * credits + n * grade) / (credits + n)
+        lines.insert(0, f"CPA dự kiến **{value:.2f}/4** = ({old:.2f} × {credits:g} + {grade:g} × {n}) / {credits+n} (làm tròn).")
+        if target and 0 < target <= 4:
+            if value >= target:
+                lines.append(f"Như vậy đủ mốc {target:.2f} mà chưa cần học cải thiện theo giả định này.")
+            else:
+                lines.append(f"Vẫn dưới mốc {target:.2f} trước khi làm tròn.")
+    elif target and old < target < 4:
+        n = math.ceil((target - old) * credits / (4 - target) - 1e-9)
+        value = (old * credits + 4 * n) / (credits+n)
+        lines.insert(0, f"Mình ưu tiên các môn mới trước. Nếu các tín chỉ mới đều đạt A (4/4), cần ít nhất **{n} tín chỉ** để chạm mốc {target:.2f} (ước tính {value:.3f}).")
+        lines.append("Hãy cân nhắc học cải thiện nếu khó duy trì mức này, sau khi kiểm tra điều kiện đăng ký và cách thay điểm cũ.")
+        if "bai tap" in q and not re.search("bo qua|khong .*bai tap", q):
+            pending = sum(x.get("status") == "pending" for x in student.get("assignments") or [])
+            if pending:
+                lines.append(f"Trước mắt có {pending} bài chưa nộp. Kiểm tra hạn và hỏi giảng viên ngay nếu đã quá hạn.")
+    else:
+        return None
+    if "cai thien" in q and not new:
+        matches = d._match_subject(q, student.get("coursesDetail") or [], "name", "code")
+        if len(matches) == 1:
+            course = matches[0]
+            weight, grade = course.get("credits"), course.get("score4")
+            if isinstance(weight, (int, float)) and isinstance(grade, (int, float)) and 0 < weight <= credits and 0 <= grade < 4:
+                replacement = old + weight * (4 - grade) / credits
+                lines.append(f"Nếu **{course['name']}** ({weight:g} tín chỉ) được thay điểm {grade:g} bằng 4.0, CPA ước tính {replacement:.2f}. Đây là giả định thay điểm, chưa xác nhận quy chế.")
+    if "hoc bong" in q:
+        lines.append("Đạt mốc CPA chưa bảo đảm có học bổng. Cần đối chiếu tiêu chí xét của kỳ đó.")
+    return d.Answer("GPA", "\n\n".join(lines))
+
+
+def weekend_summary(query, student, role):
+    """Resolve a weekend request independently of numbered clauses or a quoted end time."""
+    from backend.app.services.week_plan import LABEL, week_rows, weekdays
+    q = d.norm(query)
+    if not student or role not in ("parent", "student") or re.search("lich thi|quy che|dieu kien|so sanh|trung lich", q):
+        return None
+    days = weekdays(q)
+    money = re.search("hoc phi|cong no|phi lat vat|phi khac", q)
+    if not {"T7", "CN"} <= set(days) or not (money or "hoc bong" in q or "co so" in q):
+        return None
+    if set(days) - {"T7", "CN"} and not re.search(r"y thu|thu nhat|khong phai hoi", q):
+        return None
+    rows, notice = week_rows(student.get("schedule") or [], d.now_vn().date(), "thu 7 chu nhat " + re.sub(r"\bthu (?:hai|ba|[2-6])\b", "", q))
+    parts = []
+    if "hoc bong" in q:
+        parts.append(d._scholarship(student).text)
+    lines = [notice.strip()] if notice else []
+    if rows:
+        for day in ("T7", "CN"):
+            lessons = [" · ".join(str(r[k]) for k in ("time","course","campus","room") if r.get(k))
+                       for r in rows if r.get("day") == day]
+            lines.append(f"- **{LABEL[day]}**: " + ("; ".join(lessons) or "không thấy lớp trong lịch này."))
+    else:
+        lines.append("Chưa đủ lịch để xác nhận hai ngày cuối tuần.")
+    parts.append("\n".join(lines))
+    if money:
+        debt = student.get("debtAmount")
+        if "hoc phi" in q or "cong no" in q:
+            parts.append(f"Công nợ học phí: **{debt:,.0f} VNĐ**." if debt is not None else "Chưa có số liệu công nợ học phí.")
+        if re.search("phi lat vat|phi khac|khoan khac|bhyt", q):
+            parts.append(d._other_fees(student, role == "parent").text)
+    return d.Answer("SCHEDULE", "\n\n".join(parts))
 
 
 def funding_options(query, q, student):
@@ -146,10 +236,25 @@ TOPIC = re.compile(r"\b(?:vat ly|luc day|acsimet|archimedes|nuoc man|nuoc ngot|c
 ACADEMIC = re.compile(r"\b(?:diem|gpa|cpa|lop|giang vien|ho so|cong no|lich hoc|hoc phi|lich thi|dang ky|hoc bong|tin chi|tuyen sinh|quy che|bai tap|hoc ky|mssv|ma sinh vien|phong hoc|hoc phan|deadline|lich tuan)\b")
 
 
+LANGUAGE_EDIT = re.compile(
+    r"\b(?:ngu phap|sua cau|sua loi chinh ta|luyen tieng anh|sua cach dien dat|"
+    r"viet lai .{0,45}(?:lich su|than mat|tu nhien)|dich sang tieng anh)\b"
+)
+
+
+def writing_prompt(text):
+    """An email draft is not an address. Keep addresses and account lookups blocked."""
+    if not LANGUAGE_EDIT.search(d.norm(text)) or "@" in text:
+        return text
+    return re.sub(r"\bemail\b(?=\s+(?:xin|gửi|này|sau|bằng|tiếng)\b|\s*:)", "thư", text, flags=re.I)
+
+
 def reasoning_task(q):
     """Classify self-contained exercises by the constraints supplied, not portal data."""
     if re.search(r"\b(?:tra cuu|tkb|thoi khoa bieu|mo cua|dong cua|muon sach|tra sach|gia han)\b", q):
         return False
+    if LANGUAGE_EDIT.search(q):
+        return True
     duration = re.findall(r"\b\d+\s*(?:phut|gio|tieng|giay)\b", q)
     if len(duration) >= 2 and re.search(r"\b(?:moi|chia|kip|phan bo|sap xep|tong cong|du bao nhieu)\b", q):
         return True
@@ -171,6 +276,9 @@ TASK_CHANGE = re.compile(
 
 def public_part(text):
     # Remove discarded clauses locally. The assistant transcript is never forwarded.
+    text = writing_prompt(text)
+    if LANGUAGE_EDIT.search(d.norm(text)):
+        text = re.sub(r"^[^.!?]*không hỏi[^.!?]*[.!?]\s*", "", text, flags=re.I)
     parts = re.split(r"[!?:]\s*|(?:mình đang hỏi|mình muốn hỏi|ý mình là)\s*", text, flags=re.I)
     question = text
     if ":" in text:
@@ -196,9 +304,11 @@ INSTRUCTION = everyday.GENERAL_SYSTEM + (
     "Dùng previous_questions theo thứ tự cũ đến mới, chỉ thay dữ kiện được sửa. "
     "Nếu đổi giả định, kiểm tra điều kiện áp dụng công thức trước khi tính. "
     "Không tự giả định độc lập hay suy ra con số khi thiếu dữ kiện. "
+    "Bảo toàn số lượng và đơn vị suốt câu trả lời. Không đổi số câu thành số phút. Thứ 4 nghĩa là thứ Tư, không cộng thêm 1 vào thứ. "
     "Nếu tìm lịch chung, đối chiếu tất cả ràng buộc. Chỉ dùng dữ kiện trong đề. "
     "Khi sửa hoặc rút gọn, giữ đúng chủ đề trong previous_questions, tuân thủ số câu và giới hạn từ. "
     "Nếu chỉ xin một câu thì chỉ xuất câu đó, không thêm lời dẫn, không đếm từ. "
+    "Khi sửa câu ngoại ngữ, giữ nguyên ý nghĩa và ngôn ngữ bản gốc, giải thích lỗi bằng tiếng Việt. "
     "Nếu xin ví dụ, bắt buộc có tình huống cụ thể và giải thích. Nếu hỏi số, đưa phép tính, đơn vị, kết quả. "
     "Phân biệt khối lượng và trọng lượng. Với vật nổi cân bằng, lực đẩy luôn bằng trọng lượng; "
     "so sánh thể tích nước bị chiếm chỗ khi đổi môi trường. Thiếu dữ kiện thì hỏi đúng dữ kiện cần bổ sung. "
@@ -249,8 +359,25 @@ REFINE = re.compile(
 )
 
 
+def inconsistent_plan(question, answer):
+    """Detect invented days and swapped minute/count units for a fixed workload."""
+    if not answer:
+        return False
+    q, a = d.norm(question), d.norm(answer)
+    if "ranh" in q and re.search("hop|gap nhau", q) and not re.search("tuan sau|hom sau|ngay sau", q):
+        days = d.weekdays(q)
+        for extra in re.findall(r"(?:va|hoac)\s+([2-7])\b", q):
+            days.add("T" + extra)
+        if days and d.weekdays(a) - days:
+            return True
+    for count, unit in re.findall(r"\b(\d+) (cau|trang)\b", q):
+        if "moi " + unit in q and any(int(n) > int(count) for n in re.findall(r"\b(\d+) " + unit + r"\b", a)):
+            return True
+    return False
+
+
 async def explain(query, history, role, student, safe_input):
-    if not ai.is_ai_available() or not safe_input(query, student):
+    if not ai.is_ai_available() or not safe_input(writing_prompt(query), student):
         return None
     # A second, campus-specific clause must not be answered from model memory.
     split = re.split(r"(?:[?.!]\s*|,\s*)(?=(?:mà |và |còn )?(?:tiện hỏi|ở uth|tại uth|trường uth))", query, maxsplit=1, flags=re.I)
@@ -292,7 +419,7 @@ async def explain(query, history, role, student, safe_input):
     practical = re.search(r"\b(?:tap sao|nen tap|nen bat dau|tu dau|de bot|vi du thuc te|vi du cu the|kien thuc pho thong|tinh huong thuc te)\b", q)
     claim_followup = TRADE.search(context) and CLAIM.search(q) and not everyday.PRIVATE.search(q)
     exercise = not everyday.PRIVATE.search(q) and (
-        reasoning_task(q) or (prior_task and TASK_CHANGE.search(q)
+        reasoning_task(q) or (prior_task and (TASK_CHANGE.search(q) or refine)
                               and not re.search(r"\b(?:tkb|thoi khoa bieu|tra cuu|thu vien|gio dong cua)\b", q))
     )
     if not (exercise or trade or claim_followup or new_concept or continuing or refining_public or (practical and not everyday.PRIVATE.search(q) and EXPLAIN.search(q)) or
@@ -310,9 +437,16 @@ async def explain(query, history, role, student, safe_input):
         async with asyncio.timeout(17):
             result = await ai.generate_response(prompt, system_instruction=instruction,
                 max_tokens=750, use_cache=False, temperature=0.25, role=role)
+            if exercise and inconsistent_plan(question, result):
+                result = await ai.generate_response(prompt, system_instruction=instruction +
+                    " Kiểm tra lại từng con số, không thêm ngày ngoài đề. Trả lời ngắn gọn, không lặp lại phép tính.",
+                    max_tokens=550, use_cache=False, temperature=0, role=role)
+                if inconsistent_plan(question, result):
+                    result = None
     except (TimeoutError, OSError):
         result = None
-    if not everyday.safe_general_reply(result) or not safe_input(result, student, limit=2400) or not result.rstrip().endswith((".", "!", "?", "…", "”", ")", "*", '"')):
+    checked = re.sub(r"\bemail\b", "thư", result or "", flags=re.I) if LANGUAGE_EDIT.search(q) else result
+    if not everyday.safe_general_reply(result) or not safe_input(checked, student, limit=2400) or not result.rstrip().endswith((".", "!", "?", "…", "”", ")", "*", '"')):
         return (d.Answer("GENERAL_UNAVAILABLE", "Mình chưa lấy được lời giải thích đáng tin cậy. Bạn thử hỏi lại sau một chút nhé."), None, "UTH Dialogue")
     answer = result.strip()
     # Don't let a categorical denial override an unresolved contractual question.

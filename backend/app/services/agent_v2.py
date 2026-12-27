@@ -353,6 +353,12 @@ async def respond(query, history, role, student, kb, public_reply, config):
     from backend.app.services import conversation_help
     q = " ".join(d.norm(d.active_request(query)).split())
     previous = next((d.norm(t["text"]) for t in reversed(history) if t["role"] == "user"), "")
+    study = conversation_help.study_strategy(query, student)
+    if study:
+        return study, None, "UTH Dialogue"
+    weekend = conversation_help.weekend_summary(query, student, role)
+    if weekend:
+        return weekend, None, "UTH Dialogue"
     deadlines = conversation_help.deadline_help(query, q, student, role, previous, kb)
     if deadlines:
         if re.search("phong cong tac sinh vien|ctsv", q) and re.search("phong nao|goi so|dien thoai|lien he|so may", q):
