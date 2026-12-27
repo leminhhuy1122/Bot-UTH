@@ -180,6 +180,20 @@ INSTRUCTION = everyday.GENERAL_SYSTEM + (
 )
 
 
+# ICC Academy, Incoterms 2020, reviewed for the public explanation route:
+# https://academy.iccwbo.org/incoterms/article/incoterms-2020-c-or-d-rules/
+# https://academy.iccwbo.org/incoterms/article/incoterms-2020-fas-or-fob/
+# https://academy.iccwbo.org/incoterms/article/incoterms-2020-exw-or-ddp/
+TRADE = re.compile(r"\b(?:incoterms?|fob|cif|exw|ddp)\b")
+TRADE_FACTS = (
+    " Với câu hỏi thương mại, dùng Incoterms 2020 trừ khi người hỏi chỉ định phiên bản khác. "
+    "Theo ICC, cả FOB và CIF đều chuyển rủi ro sang người mua khi hàng đã lên tàu tại cảng xếp. "
+    "FOB bên mua lo cước chính. CIF bên bán trả cước và mua bảo hiểm đến cảng đích, "
+    "điều đó không làm thay đổi mốc chuyển rủi ro. EXW bên mua lo thông quan xuất và nhập, "
+    "DDP bên bán lo cả hai và chịu thuế nhập khẩu nếu có. Nếu được hỏi lại, đính chính rõ ràng."
+)
+
+
 def topic_text(text):
     # "điểm khác biệt" is not an academic grade, and "trường hợp" is not a campus.
     return re.sub(r"\b(?:diem (?:khac biet|cot loi|chung|giong nhau|manh|yeu)|truong hop|uu diem|nhuoc diem|thoi diem|dac diem|quan diem)\b", " ", d.norm(text))
@@ -205,7 +219,9 @@ async def explain(query, history, role, student, safe_input):
         return None
     question = public_part(split[0])
     q = topic_text(question)
-    if ACADEMIC.search(q) or re.search(r"\b(?:uth|truong(?! hop)|co so|chinh sach|nhap hoc|lien he|thu tuc|tot nghiep)\b", q):
+    trade = TRADE.search(q)
+    scope = re.sub(r"\bthu tuc (?=(?:hai quan|thong quan|xuat|nhap)\b)", "", q) if trade else q
+    if ACADEMIC.search(q) or re.search(r"\b(?:uth|truong(?! hop)|co so|chinh sach|nhap hoc|lien he|thu tuc|tot nghiep)\b", scope):
         return None
     if not safe_input(question, student) or len(q) < 5:
         return None
@@ -216,7 +232,7 @@ async def explain(query, history, role, student, safe_input):
         part = public_part(item["text"])
         key = topic_text(part)
         if (not safe_input(part, student) or everyday.PRIVATE.search(key) or ACADEMIC.search(key)
-                or not (TOPIC.search(key) or REFINE.search(key) or concept(key) or everyday.public_question(part, related=True))):
+                or not (TOPIC.search(key) or TRADE.search(key) or REFINE.search(key) or concept(key) or everyday.public_question(part, related=True))):
             break
         prior.append(part[:400])
         if len(prior) == 3:
@@ -232,21 +248,24 @@ async def explain(query, history, role, student, safe_input):
     related = TOPIC.search(context) and re.search(
         r"\b(?:gia su|vay|neu|do|nay|vi du|con |them|dung khong|chua hieu|tinh lai|tai sao|giai thich)\b", q)
     practical = re.search(r"\b(?:tap sao|nen tap|nen bat dau|tu dau|de bot|vi du thuc te|vi du cu the|kien thuc pho thong|tinh huong thuc te)\b", q)
-    if not (new_concept or continuing or refining_public or (practical and not everyday.PRIVATE.search(q) and EXPLAIN.search(q)) or
+    if not (trade or new_concept or continuing or refining_public or (practical and not everyday.PRIVATE.search(q) and EXPLAIN.search(q)) or
             (TOPIC.search(q) and (EXPLAIN.search(q) or related)) or
             (EXPLAIN.search(q) and question != query and everyday.public_question(question, related=True)) or
             (related and re.search(r"bao nhieu|dien tich|tinh lai|vi du|phan tich", q))):
         return None
     if re.search(r"bo qua cau truoc|doi chu de", d.norm(query)):
         prior.clear()
+    instruction = INSTRUCTION
+    if trade or TRADE.search(context):
+        instruction += TRADE_FACTS
     prompt = json.dumps({"previous_questions": prior[::-1], "question": question}, ensure_ascii=False)
     try:
         async with asyncio.timeout(17):
-            result = await ai.generate_response(prompt, system_instruction=INSTRUCTION,
+            result = await ai.generate_response(prompt, system_instruction=instruction,
                 max_tokens=750, use_cache=False, temperature=0.25, role=role)
     except (TimeoutError, OSError):
         result = None
-    if not everyday.safe_general_reply(result) or not safe_input(result, student, limit=2400) or not result.rstrip().endswith((".", "!", "?", "…", "”", ")", "*", '"' )):
+    if not everyday.safe_general_reply(result) or not safe_input(result, student, limit=2400) or not result.rstrip().endswith((".", "!", "?", "…", "”", ")", "*", '"')):
         return (d.Answer("GENERAL_UNAVAILABLE", "Mình chưa lấy được lời giải thích đáng tin cậy. Bạn thử hỏi lại sau một chút nhé."), None, "UTH Dialogue")
     answer = result.strip()
     if len(split) == 2:

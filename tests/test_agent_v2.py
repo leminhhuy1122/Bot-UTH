@@ -137,10 +137,16 @@ def main():
         llm.return_value = "FOB và CIF khác nhau ở chi phí."
         text, meta = ask("Mình tìm hiểu Logistics ở UTH nhưng trước hết hỏi kiến thức chút: FOB khác CIF ở điểm cốt lõi nào về chi phí và rủi ro?", True)
         assert "FOB" in text and "UTH" not in llm.await_args.args[0]
+        assert "cảng xếp" in llm.await_args.kwargs["system_instruction"]
         llm.return_value = "FOB và CIF khác nhau ở chi phí. " * 24
         assert not agent.safe_input(llm.return_value, None)
         assert not agent.safe_input(llm.return_value + " 0123456789", None, limit=2400)
         assert "FOB" in ask("Thế còn thời điểm chuyển giao rủi ro thì sao? Cho mình ví dụ.", True, True)[0]
+        history.clear()
+        llm.reset_mock()
+        llm.return_value = "Theo EXW, bên mua lo thông quan."
+        assert "EXW" in ask("Ủa CIF chuyển rủi ro ở cảng đi mà? Thế EXW và DDP, ai làm thủ tục xuất nhập khẩu?", True, True)[0]
+        assert "DDP bên bán" in llm.await_args.kwargs["system_instruction"]
         history.clear()
         assert "Phòng Đào tạo" in ask("Nếu muốn xin gia hạn học phí thì nộp ở phòng nào?")[0]
     from backend.app.services import conversation_help as ch
