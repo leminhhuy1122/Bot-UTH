@@ -198,6 +198,11 @@ def main():
         history.clear()
         assert "Phòng Đào tạo" in ask("Nếu muốn xin gia hạn học phí thì nộp ở phòng nào?")[0]
     from backend.app.services import conversation_help as ch
+    group = "An rảnh thứ 2 và 4, Bình rảnh thứ 3 và 4, còn mình bận mỗi thứ 4. Họp chung được hôm nào? Chốt trước tối thứ 4."
+    result = ch.group_fallback(group)
+    assert "gặp An vào Thứ 2, rồi gặp Bình vào Thứ 3" in result, result
+    assert "Thứ 4" in ch.group_fallback(group.replace("bận mỗi thứ 4", "bận mỗi thứ 5"))
+    assert ch.group_fallback(group.replace("bận mỗi", "bận")) is None
     assert ch.inconsistent_plan("An rảnh thứ 2", "An rảnh cả ngày thứ 2.")
     assert ch.inconsistent_plan("10 câu mỗi câu 2 phút", "Làm 20 câu.")
     assert ch.inconsistent_plan("An rảnh thứ 2 và 4, Bình chỉ họp thứ 4", "Họp thứ 5.")

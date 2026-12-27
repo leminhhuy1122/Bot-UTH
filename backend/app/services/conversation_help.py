@@ -360,6 +360,34 @@ REFINE = re.compile(
 )
 
 
+def group_fallback(question):
+    """Intersect explicit weekday lists only; never infer availability from a portal."""
+    if not re.search(r"\b(?:hop|gap nhau)\b", d.norm(question)):
+        return None
+    if re.search(r"\b(?:gio|sang|chieu|tuan sau|chieu toi|truoc thu|khong ranh)\b", d.norm(question)):
+        return None
+    owner = re.search(r"\b(?:mình|tôi|tớ)\s+(?:thì\s+)?bận (?:mỗi|chỉ) thứ ([2-7])\b", question, re.I)
+    free = re.findall(r"\b([^\W\d_]+)\s+(?:chỉ\s+)?rảnh thứ ([2-7](?:\s+(?:và|hoặc)\s+(?:thứ )?[2-7])*)\s*(?=[,.;?!]|$)", question, re.I)
+    if not owner or len(free) < 2 or len(free) != question.lower().count("rảnh"):
+        return None
+    slots = {name: set(map(int, re.findall("[2-7]", days))) for name, days in free}
+    if len(slots) != len(free) or any(not name.istitle() for name in slots):
+        return None
+    for days in slots.values():
+        days.discard(int(owner[1]))
+    common = set.intersection(*slots.values())
+    if common:
+        return "Ngày trùng lịch rảnh là " + ", ".join(f"Thứ {day}" for day in sorted(common)) + ". Hãy chốt thêm giờ cụ thể với cả nhóm nhé."
+    if not all(slots.values()):
+        return None
+    visits = sorted((min(days), name) for name, days in slots.items())
+    deadline = re.search(r"\b(?:truoc|den) toi thu ([2-7])\b", d.norm(question))
+    if deadline and visits[-1][0] >= int(deadline[1]):
+        return None
+    plan = ", rồi ".join(f"gặp {name} vào Thứ {day}" for day, name in visits)
+    return f"Không có ngày cả nhóm cùng rảnh. Bạn có thể {plan}. Hỏi thêm giờ cụ thể và gửi bản chung cho cả nhóm duyệt qua tin nhắn."
+
+
 def inconsistent_plan(question, answer):
     """Detect invented days and swapped minute/count units for a fixed workload."""
     if not answer:
@@ -498,6 +526,10 @@ async def explain(query, history, role, student, safe_input):
             "dương tính khi lần đầu đã dương tính, riêng cho từng nhóm có và không có bệnh. "
             "Nếu đây là tình huống thực tế, hãy hỏi cơ sở y tế về cách xác nhận phù hợp thay vì tự suy ra từ số lần thử."),
             None, "UTH Dialogue")
+    if not result and exercise:
+        schedule = group_fallback(question)
+        if schedule:
+            return d.Answer("GENERAL_AI", schedule), None, "UTH Dialogue"
     if not result:
         return (d.Answer("GENERAL_UNAVAILABLE", "Mình chưa lấy được lời giải thích đáng tin cậy. Bạn thử hỏi lại sau một chút nhé."), None, "UTH Dialogue")
     answer = result.strip()
