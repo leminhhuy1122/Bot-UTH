@@ -138,6 +138,9 @@ def main():
         text, meta = ask("Mình tìm hiểu Logistics ở UTH nhưng trước hết hỏi kiến thức chút: FOB khác CIF ở điểm cốt lõi nào về chi phí và rủi ro?", True)
         assert "FOB" in text and "UTH" not in llm.await_args.args[0]
         assert "cảng xếp" in llm.await_args.kwargs["system_instruction"]
+        llm.return_value = "Người mua không thể đòi người bán bồi thường vì rủi ro đã chuyển."
+        claim = ask("Lô hàng đó gặp bão, bảo hiểm từ chối đền. Có đòi người bán bồi thường được không?", True, True)[0]
+        assert "không thể đòi" not in claim and "hợp đồng" in claim and "luật áp dụng" in claim, claim
         llm.return_value = "FOB và CIF khác nhau ở chi phí. " * 24
         assert not agent.safe_input(llm.return_value, None)
         assert not agent.safe_input(llm.return_value + " 0123456789", None, limit=2400)

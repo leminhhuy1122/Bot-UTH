@@ -185,7 +185,12 @@ INSTRUCTION = everyday.GENERAL_SYSTEM + (
 # https://academy.iccwbo.org/incoterms/article/incoterms-2020-fas-or-fob/
 # https://academy.iccwbo.org/incoterms/article/incoterms-2020-exw-or-ddp/
 TRADE = re.compile(r"\b(?:incoterms?|fob|cif|exw|ddp)\b")
+# https://academy.iccwbo.org/incoterms/article/incoterms-and-contract-of-sale/
+CLAIM = re.compile(r"\b(?:boi thuong|doi nguoi ban|den bu)\b")
 TRADE_FACTS = (
+    "Tách chuyển rủi ro khỏi trách nhiệm do vi phạm hợp đồng. Incoterms không quyết định quyền bồi thường. "
+    "Khi bảo hiểm từ chối, không kết luận tuyệt đối. Nêu giả định bên bán đã thực hiện đủ nghĩa vụ, "
+    "kiểm tra thỏa thuận bảo hiểm bổ sung, đóng gói, lý do từ chối và luật áp dụng. "
     " Với câu hỏi thương mại, dùng Incoterms 2020 trừ khi người hỏi chỉ định phiên bản khác. "
     "Theo ICC, cả FOB và CIF đều chuyển rủi ro sang người mua khi hàng đã lên tàu tại cảng xếp. "
     "FOB bên mua lo cước chính. CIF bên bán trả cước và mua bảo hiểm đến cảng đích, "
@@ -235,7 +240,7 @@ async def explain(query, history, role, student, safe_input):
         part = public_part(item["text"])
         key = topic_text(part)
         if (not safe_input(part, student) or everyday.PRIVATE.search(key) or ACADEMIC.search(key)
-                or not (TOPIC.search(key) or TRADE.search(key) or REFINE.search(key) or concept(key) or everyday.public_question(part, related=True))):
+                or not (TOPIC.search(key) or TRADE.search(key) or CLAIM.search(key) or REFINE.search(key) or concept(key) or everyday.public_question(part, related=True))):
             break
         prior.append(part[:400])
         if len(prior) == 3:
@@ -251,7 +256,8 @@ async def explain(query, history, role, student, safe_input):
     related = TOPIC.search(context) and re.search(
         r"\b(?:gia su|vay|neu|do|nay|vi du|con |them|dung khong|chua hieu|tinh lai|tai sao|giai thich)\b", q)
     practical = re.search(r"\b(?:tap sao|nen tap|nen bat dau|tu dau|de bot|vi du thuc te|vi du cu the|kien thuc pho thong|tinh huong thuc te)\b", q)
-    if not (trade or new_concept or continuing or refining_public or (practical and not everyday.PRIVATE.search(q) and EXPLAIN.search(q)) or
+    claim_followup = TRADE.search(context) and CLAIM.search(q) and not everyday.PRIVATE.search(q)
+    if not (trade or claim_followup or new_concept or continuing or refining_public or (practical and not everyday.PRIVATE.search(q) and EXPLAIN.search(q)) or
             (TOPIC.search(q) and (EXPLAIN.search(q) or related)) or
             (EXPLAIN.search(q) and question != query and everyday.public_question(question, related=True)) or
             (related and re.search(r"bao nhieu|dien tich|tinh lai|vi du|phan tich", q))):
@@ -271,6 +277,20 @@ async def explain(query, history, role, student, safe_input):
     if not everyday.safe_general_reply(result) or not safe_input(result, student, limit=2400) or not result.rstrip().endswith((".", "!", "?", "…", "”", ")", "*", '"')):
         return (d.Answer("GENERAL_UNAVAILABLE", "Mình chưa lấy được lời giải thích đáng tin cậy. Bạn thử hỏi lại sau một chút nhé."), None, "UTH Dialogue")
     answer = result.strip()
+    # Don't let a categorical denial override an unresolved contractual question.
+    if (re.search(r"\bcif\b", q if trade else context)
+            and "bao hiem" in q and re.search(r"tu choi|khong (?:den|chi tra|boi thuong)", q)
+            and CLAIM.search(q)
+            and re.search(r"\bkhong (?:the|co quyen|duoc) (?:yeu cau |doi |bat )(?:ben |nguoi )?ban\b", d.norm(answer))):
+        answer = (
+            "Với CIF, người mua thường chịu rủi ro do sóng gió sau khi hàng đã lên tàu tại cảng xếp. "
+            "Nếu người bán đã làm đúng mọi nghĩa vụ, việc bảo hiểm từ chối chi trả tự nó chưa đủ "
+            "để buộc người bán bồi thường.\n\n"
+            "Nếu người bán mua bảo hiểm thấp hơn mức đã cam kết hoặc đóng gói sai gây thiệt hại, "
+            "người mua có thể có căn cứ yêu cầu bồi thường. Cần xem hợp đồng, đơn bảo hiểm, "
+            "lý do từ chối và luật áp dụng để kết luận."
+        )
+        return d.Answer("GENERAL_AI", answer), None, "UTH Dialogue"
     if len(split) == 2:
         answer += "\n\nVề ngành học, bạn có thể tìm hiểu **Kỹ thuật tàu thủy** tại UTH, nhất là phần thiết kế thân tàu và ổn định tàu. Bạn xem đề án tuyển sinh của năm dự tuyển để kiểm tra thông tin mở ngành."
     return d.Answer("GENERAL_AI", answer), None, f"UTH Agent / {ai.last_model.get()}"
