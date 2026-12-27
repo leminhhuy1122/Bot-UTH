@@ -270,7 +270,7 @@ def reasoning_task(q):
 
 TASK_CHANGE = re.compile(
     r"\b(?:neu|doi gia dinh|con neu|lam lai|thay vi|tinh lai|tinh giup|con du|thieu may|"
-    r"co kip|co dung|con dung|doi thanh|tang len|giam xuong|bay gio|luc nay|vay thi|the con)\b"
+    r"co kip|co dung|con dung|gap ai|hop luc|hop ngay|ban giao|cung tuan|chot trong|doi thanh|tang len|giam xuong|bay gio|luc nay|vay thi|the con)\b"
 )
 
 
@@ -308,7 +308,8 @@ INSTRUCTION = everyday.GENERAL_SYSTEM + (
     "Nếu tìm lịch chung, đối chiếu tất cả ràng buộc. Chỉ dùng dữ kiện trong đề. "
     "Khi sửa hoặc rút gọn, giữ đúng chủ đề trong previous_questions, tuân thủ số câu và giới hạn từ. "
     "Nếu chỉ xin một câu thì chỉ xuất câu đó, không thêm lời dẫn, không đếm từ. "
-    "Khi sửa câu ngoại ngữ, giữ nguyên ý nghĩa và ngôn ngữ bản gốc, giải thích lỗi bằng tiếng Việt. "
+    "Khi sửa câu ngoại ngữ, giữ tên người nhận, ý nghĩa và ngôn ngữ bản gốc, giải thích lỗi bằng tiếng Việt. "
+    "Không đặt thêm tên hay họ. Nếu chưa biết là tên hay họ thì nêu điều kiện, có thể bỏ danh xưng. "
     "Nếu xin ví dụ, bắt buộc có tình huống cụ thể và giải thích. Nếu hỏi số, đưa phép tính, đơn vị, kết quả. "
     "Phân biệt khối lượng và trọng lượng. Với vật nổi cân bằng, lực đẩy luôn bằng trọng lượng; "
     "so sánh thể tích nước bị chiếm chỗ khi đổi môi trường. Thiếu dữ kiện thì hỏi đúng dữ kiện cần bổ sung. "
@@ -370,10 +371,29 @@ def inconsistent_plan(question, answer):
             days.add("T" + extra)
         if days and d.weekdays(a) - days:
             return True
+        for earlier, later in re.findall(r"thu ([2-7]) .{0,90}?(?:sau do|roi|tiep theo) .{0,50}?thu ([2-7])", a):
+            if int(earlier) > int(later) and "tuan sau" not in a:
+                return True
     for count, unit in re.findall(r"\b(\d+) (cau|trang)\b", q):
         if "moi " + unit in q and any(int(n) > int(count) for n in re.findall(r"\b(\d+) " + unit + r"\b", a)):
             return True
     return False
+
+
+def usable_explanation(result, question, student, safe_input):
+    if not everyday.safe_general_reply(result):
+        return False
+    checked = result
+    if LANGUAGE_EDIT.search(d.norm(question)):
+        # A salutation may lose its title but should never introduce a different person.
+        greeting = r"\b(?:dear|hi|hello)\s+(?:(?:mr|ms|mrs|dr)\.?\s+)?([^\W\d_]+)"
+        original = re.search(greeting, question, re.I)
+        if original and any(name.casefold() != original[1].casefold()
+                            for name in re.findall(greeting, result, re.I)):
+            return False
+        checked = re.sub(r"\bemail\b", "thư", result, flags=re.I)
+    return (safe_input(checked, student, limit=2400)
+            and result.rstrip().endswith((".", "!", "?", "…", "”", ")", "*", '"', "’", "'")))
 
 
 async def explain(query, history, role, student, safe_input):
@@ -430,23 +450,41 @@ async def explain(query, history, role, student, safe_input):
     if re.search(r"bo qua cau truoc|doi chu de", d.norm(query)):
         prior.clear()
     instruction = INSTRUCTION
+    if "xac suat" in q or "xac suat" in context:
+        instruction += (
+            " Đây là bài toán xác suất, chỉ phân tích mô hình toán học. Có thể dùng tỉ số odds hoặc "
+            "giả lập một nhóm, làm tròn số thập phân để dễ đọc. Nếu bỏ giả định độc lập có điều kiện "
+            "thì cần phân phối đồng thời hoặc xác suất có điều kiện bổ sung. Không suy đoán cận "
+            "khi chưa có căn cứ. Không chẩn đoán hay nêu phương pháp xét nghiệm cụ thể."
+        )
+    if exercise:
+        instruction += (
+            " Trả lời gọn trong 2–4 câu. Chỉ đưa một phương án phù hợp, không thêm mẹo hay giả định "
+            "ngoài đề. Nếu bàn giao, xếp lần lượt các cuộc gặp theo thời gian tăng dần trong cùng "
+            "tuần, mỗi cuộc chỉ gồm người rảnh ngày đó. Nếu không có ngày chung, chia việc theo cặp "
+            "hoặc gửi tài liệu trước qua tin nhắn. Nếu tính thời gian, chỉ nêu một lần số phút dư hoặc thiếu."
+        )
     if trade or TRADE.search(context):
         instruction += TRADE_FACTS
     prompt = json.dumps({"previous_questions": prior[::-1], "question": question}, ensure_ascii=False)
     try:
         async with asyncio.timeout(17):
-            result = await ai.generate_response(prompt, system_instruction=instruction,
-                max_tokens=750, use_cache=False, temperature=0.25, role=role)
-            if exercise and inconsistent_plan(question, result):
-                result = await ai.generate_response(prompt, system_instruction=instruction +
-                    " Kiểm tra lại từng con số, không thêm ngày ngoài đề. Trả lời ngắn gọn, không lặp lại phép tính.",
-                    max_tokens=550, use_cache=False, temperature=0, role=role)
-                if inconsistent_plan(question, result):
-                    result = None
+            # Retry from the vetted question only. Never forward a rejected answer.
+            for attempt in range(2 if exercise else 1):
+                if attempt:
+                    instruction += (
+                        " Trả lời lại ngắn gọn, trọn câu, chỉ dùng tên và dữ kiện đã có trong đề. "
+                        "Kiểm tra thứ tự các ngày, số lượng, đơn vị. Dùng phần trăm làm tròn thay cho dãy số dài."
+                    )
+                result = await ai.generate_response(prompt, system_instruction=instruction,
+                    max_tokens=750, use_cache=False, temperature=0 if attempt else 0.25, role=role)
+                if (usable_explanation(result, question, student, safe_input)
+                        and not (exercise and inconsistent_plan(question, result))):
+                    break
+                result = None
     except (TimeoutError, OSError):
         result = None
-    checked = re.sub(r"\bemail\b", "thư", result or "", flags=re.I) if LANGUAGE_EDIT.search(q) else result
-    if not everyday.safe_general_reply(result) or not safe_input(checked, student, limit=2400) or not result.rstrip().endswith((".", "!", "?", "…", "”", ")", "*", '"')):
+    if not result:
         return (d.Answer("GENERAL_UNAVAILABLE", "Mình chưa lấy được lời giải thích đáng tin cậy. Bạn thử hỏi lại sau một chút nhé."), None, "UTH Dialogue")
     answer = result.strip()
     # Don't let a categorical denial override an unresolved contractual question.

@@ -132,6 +132,11 @@ def main():
         llm.return_value = "Không có ngày chung."
         assert "ngày chung" in ask("An rảnh thứ 2 và 4, Bình rảnh thứ 3 và 4, mình bận thứ 4. Họp chung được không?", True)[0]
         history.clear()
+        llm.return_value = "Gặp An trước."
+        ask("An rảnh thứ 2 và 4, Bình rảnh thứ 3 và 4, mình bận thứ 4. Họp chung được không?", True)
+        assert "Gặp An" in ask("Chốt trong cùng tuần, nộp tối thứ 4 thì mình nên gặp ai trước?", True)[0]
+        assert "Bình" in llm.await_args.args[0]
+        history.clear()
         llm.return_value = "Cần dùng xác suất có điều kiện."
         ask("Một thiết bị có xác suất hỏng 1%, nếu kiểm tra hai lần độc lập thì sao?", True)
         llm.return_value = "Không đủ dữ kiện nếu hai lần phụ thuộc."
@@ -143,6 +148,13 @@ def main():
         assert "Please reply" in llm.await_args.args[0]
         assert "Friday" in ask("Mình không hỏi chương trình học ở trường đâu. Sửa câu email sau: Please reply me fast.", True, True)[0]
         assert "ở trường" not in llm.await_args.args[0]
+        llm.reset_mock()
+        llm.side_effect = ["Dear Mr. Smith, could we reschedule?", "Dear John, could we reschedule?"]
+        assert "Dear John" in ask("Sửa lỗi ngữ pháp trong email này: Dear Mr. John, please reply me fast.", True)[0]
+        assert llm.await_count == 2 and "Smith" not in str(llm.await_args)
+        llm.side_effect = ["Câu trả lời bị cắt", "Xác suất khoảng 80%."]
+        assert "80%" in ask("Xác suất của biến cố này tính ra sao?", True)[0]
+        llm.side_effect = None
         from backend.app.services.conversation_help import writing_prompt
         assert not agent.safe_input(writing_prompt("Sửa câu email này: test@example.org"), None)
         assert not agent.safe_input(writing_prompt("Email của sinh viên là gì?"), None)
@@ -185,6 +197,7 @@ def main():
     from backend.app.services import conversation_help as ch
     assert ch.inconsistent_plan("10 câu mỗi câu 2 phút", "Làm 20 câu.")
     assert ch.inconsistent_plan("An rảnh thứ 2 và 4, Bình chỉ họp thứ 4", "Họp thứ 5.")
+    assert ch.inconsistent_plan("An rảnh thứ 2 và 4, Bình họp thứ 4", "Thứ 4 chốt, sau đó gặp vào thứ 2.")
     assert not ch.inconsistent_plan("An rảnh thứ 2 và 4, Bình chỉ họp thứ 4", "Họp thứ 4.")
     profile = {"debtAmount": 4650000, "otherFees": [
         {"code":"BHYT23","debtAmount":850500}, {"code":"BHTN","debtAmount":200000},
