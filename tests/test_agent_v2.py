@@ -125,6 +125,10 @@ def main():
         assert "chai nhựa" in text and "thuyết trình" in llm.await_args.args[0]
         assert "ký túc xá" not in llm.await_args.args[0].lower()
         llm.reset_mock()
+        llm.return_value = "Hôm nay tụi mình dùng mấy chai nhựa rồi?"
+        assert "chai nhựa" in ask("Số đó chưa kiểm chứng, bỏ số liệu đi. Mở bằng câu hỏi nhé, viết đúng 1 câu dưới 20 từ.", True)[0]
+        assert "nhựa" in llm.await_args.args[0] and "thuyết trình" in llm.await_args.args[0]
+        llm.reset_mock()
         assert "hạn" in ask("Mình bị rớt môn với nợ học phí, nên xử lý cái nào trước?")[0]
         assert llm.await_count == 1 and sid not in str(llm.await_args)
         llm.return_value = "Ưu tiên việc sắp hết hạn. Hạn đóng học phí và đăng ký học lại là ngày nào?"
@@ -133,6 +137,9 @@ def main():
         llm.return_value = "FOB và CIF khác nhau ở chi phí."
         text, meta = ask("Mình tìm hiểu Logistics ở UTH nhưng trước hết hỏi kiến thức chút: FOB khác CIF ở điểm cốt lõi nào về chi phí và rủi ro?", True)
         assert "FOB" in text and "UTH" not in llm.await_args.args[0]
+        llm.return_value = "FOB và CIF khác nhau ở chi phí. " * 24
+        assert not agent.safe_input(llm.return_value, None)
+        assert not agent.safe_input(llm.return_value + " 0123456789", None, limit=2400)
         assert "FOB" in ask("Thế còn thời điểm chuyển giao rủi ro thì sao? Cho mình ví dụ.", True, True)[0]
         history.clear()
         assert "Phòng Đào tạo" in ask("Nếu muốn xin gia hạn học phí thì nộp ở phòng nào?")[0]
@@ -147,6 +154,11 @@ def main():
     query = "Giờ có 5 triệu, nên đóng học phí 4,65 triệu trước hay đóng BHYT trước rồi gia hạn học phí, còn phí khác nữa?"
     reply = ch.deadline_help(query, agent.d.norm(query), profile, "student", "", [])
     assert all(n in reply.text for n in ("350,000", "850,500", "500,500", "5,850,500")), reply
+    query = "Đổi ngân sách thành 5,2 triệu. Đóng học phí 4,65 triệu trước thì đủ BHYT và phí khác không?"
+    result = ch.funding_options(query, agent.d.norm(query), profile)
+    assert all(n in result for n in ("550,000", "300,500", "650,500")), result
+    contact = ask("Để nộp đơn xin gia hạn học phí ở Phòng Công tác sinh viên thì đi đến phòng nào và gọi số mấy?")[0]
+    assert "A-104" in contact and "3512 0783" in contact and "gia hạn" in contact, contact
     from backend.app.services.study_coach import safe_suggestion
     assert not safe_suggestion('Bạn mở giáo trình và đọc "Công thức')
     print("Agent v2 OK")

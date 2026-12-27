@@ -80,8 +80,8 @@ def asks_capabilities(q):
     return CAP.search(q) and not re.search(r"\b(?:admin|playground|phan he|phong|khoa|website|phan mem|co so|hoc phan|thu vien|he thong|co quan|truong|cua (?!ban|bot|tro ly))\b", q)
 
 
-def safe_input(text, student):
-    return (len(text) <= 600 and not PRIVATE.search(everyday.clean(text))
+def safe_input(text, student, *, limit=600):
+    return (len(text) <= limit and not PRIVATE.search(everyday.clean(text))
             and not PRIVATE.search(text) and not everyday.contains_profile_data(text, student)
             and not is_prompt_injection(text)[0] and not is_pii_or_confidential_attempt(text))
 
@@ -297,7 +297,7 @@ def portal_questions(q, role, student, kb):
                 if "Chứng chỉ TOEIC:" in line:
                     return d.Answer("LANGUAGE", "Theo quy định xét miễn chung, " + line.strip("+ ") +
                                     " Mình chưa có xác nhận riêng về chuẩn đầu ra của ngành và khóa bạn hỏi.", (doc["question"],))
-    if re.search("phong cong tac sinh vien|ctsv", q) and re.search("lien he|dien thoai", q):
+    if re.search("phong cong tac sinh vien|ctsv", q) and re.search("lien he|dien thoai|phong nao|goi so|so may", q):
         info = find_curated_answer("liên hệ phòng CTSV")
         for line in (info or {}).get("reply", "").splitlines():
             if "A-104" in line:
@@ -355,8 +355,17 @@ async def respond(query, history, role, student, kb, public_reply, config):
     previous = next((d.norm(t["text"]) for t in reversed(history) if t["role"] == "user"), "")
     deadlines = conversation_help.deadline_help(query, q, student, role, previous, kb)
     if deadlines:
+        if re.search("phong cong tac sinh vien|ctsv", q) and re.search("phong nao|goi so|dien thoai|lien he|so may", q):
+            contact = portal_questions("lien he phong ctsv", role, student, kb)
+            if contact:
+                deadlines = d.Answer("TUITION_EXTENSION", contact.text + "\n\n" + deadlines.text, deadlines.sources)
         guide = (deadlines.text, nav.action("service")) if role == "student" else None
         return deadlines, guide, "UTH Dialogue"
+    if (role == "student" and student and "hoc phi" in q and re.search("bhyt|bao hiem y te", q)
+            and re.search(r"\b(?:du|thieu|con lai|tinh ca)\b", q)):
+        breakdown = conversation_help.funding_options(query, q, student).strip()
+        if breakdown:
+            return d.Answer("TUITION", breakdown), (breakdown, nav.action("payment")), "UTH Dialogue"
     priority = conversation_help.priorities(q, student, role)
     if priority:
         text, target, engine = await conversation_help.advise(priority, q, safe_input)

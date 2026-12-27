@@ -13,7 +13,7 @@ def funding_options(query, q, student):
     if not debt or not amounts:
         return ""
     budgets = [m for m in amounts if re.search(
-        r"(?:co|voi|duoc|gom|gui len|xoay|du|con lai|ngan sach)(?: khoang| du| tam| dung| moi)*$",
+        r"(?:co|voi|duoc|gom|thanh|gui len|xoay|du|con lai|ngan sach)(?: khoang| du| tam| dung| moi)*$",
         d.norm(query[:m.start()]).strip())]
     if not budgets:
         return ""
@@ -28,6 +28,8 @@ def funding_options(query, q, student):
             reply += f" Tính cả phí khác, tổng cần đóng là **{debt + extra:,.0f} VNĐ**, còn thiếu **{extra - delta:,.0f} VNĐ**."
         health = sum(f["debtAmount"] for f in fees if (f.get("code") or "").upper().startswith("BHYT"))
         if health and re.search("bhyt|bao hiem y te", q) and available >= health:
+            if 0 <= delta < health:
+                reply += f" Sau khi đóng học phí, bạn còn thiếu **{health - delta:,.0f} VNĐ** để đóng BHYT ({health:,.0f} VNĐ)."
             reply += f" Nếu đóng BHYT {health:,.0f} VNĐ trước thì còn {available - health:,.0f} VNĐ"
             reply += f", thiếu {health - delta:,.0f} VNĐ cho học phí." if delta < health else ", vẫn đủ học phí."
             if 0 <= delta < health:
@@ -166,6 +168,8 @@ def public_part(text):
 
 INSTRUCTION = everyday.GENERAL_SYSTEM + (
     " Trả lời ý chính hiện tại, bỏ qua ý đã bị phủ định. Không nhắc đến quy trình trả lời. "
+    "Khi sửa hoặc rút gọn, giữ đúng chủ đề trong previous_questions, tuân thủ số câu và giới hạn từ. "
+    "Nếu chỉ xin một câu thì chỉ xuất câu đó, không thêm lời dẫn, không đếm từ. "
     "Nếu xin ví dụ, bắt buộc có tình huống cụ thể và giải thích. Nếu hỏi số, đưa phép tính, đơn vị, kết quả. "
     "Phân biệt khối lượng và trọng lượng. Với vật nổi cân bằng, lực đẩy luôn bằng trọng lượng; "
     "so sánh thể tích nước bị chiếm chỗ khi đổi môi trường. Thiếu dữ kiện thì hỏi đúng dữ kiện cần bổ sung. "
@@ -183,6 +187,13 @@ def topic_text(text):
 
 def concept(text):
     return bool(re.search(r"\b(?:khac (?:nhau|gi|.* o)|so sanh|phan biet|khai niem|nguyen ly|vi du|tai sao|vi sao|giai thich|dieu kien .* va |rui ro|tinh huong|kien thuc pho thong)\b", text))
+
+
+REFINE = re.compile(
+    r"\b(?:cach nao khac|cach khac|cho minh thu|cau mo dau|noi ngan hon|lam mau|thu lai|"
+    r"vi du khac|doi vi du|giai thich lai|cho minh mot vi du|nhung neu|du kien|con neu|"
+    r"viet lai|viet dung|bo so lieu|so do|rut gon|mo bang|doi thanh|duoi \d+ tu)\b"
+)
 
 
 async def explain(query, history, role, student, safe_input):
@@ -205,18 +216,15 @@ async def explain(query, history, role, student, safe_input):
         part = public_part(item["text"])
         key = topic_text(part)
         if (not safe_input(part, student) or everyday.PRIVATE.search(key) or ACADEMIC.search(key)
-                or not (TOPIC.search(key) or concept(key) or everyday.public_question(part, related=True))):
+                or not (TOPIC.search(key) or REFINE.search(key) or concept(key) or everyday.public_question(part, related=True))):
             break
         prior.append(part[:400])
         if len(prior) == 3:
             break
     context = d.norm(" ".join(prior))
-    refine = re.search(
-        r"\b(?:cach nao khac|cach khac|cho minh thu|cau mo dau|noi ngan hon|lam mau|thu lai|"
-        r"vi du khac|doi vi du|giai thich lai|cho minh mot vi du|nhung neu|du kien|con neu)\b", q
-    )
+    refine = REFINE.search(q)
     refining_public = prior and refine and not everyday.PRIVATE.search(q) and (
-        TOPIC.search(context) or EXPLAIN.search(context)
+        TOPIC.search(context) or EXPLAIN.search(context) or concept(context)
     )
     new_concept = (question != query.strip() and concept(q) and not everyday.PRIVATE.search(q))
     continuing = (prior and concept(context) and not everyday.PRIVATE.search(q)
@@ -238,7 +246,7 @@ async def explain(query, history, role, student, safe_input):
                 max_tokens=750, use_cache=False, temperature=0.25, role=role)
     except (TimeoutError, OSError):
         result = None
-    if not everyday.safe_general_reply(result) or not safe_input(result, student) or not result.rstrip().endswith((".", "!", "?", "…", "”", ")", "*")):
+    if not everyday.safe_general_reply(result) or not safe_input(result, student, limit=2400) or not result.rstrip().endswith((".", "!", "?", "…", "”", ")", "*", '"' )):
         return (d.Answer("GENERAL_UNAVAILABLE", "Mình chưa lấy được lời giải thích đáng tin cậy. Bạn thử hỏi lại sau một chút nhé."), None, "UTH Dialogue")
     answer = result.strip()
     if len(split) == 2:
