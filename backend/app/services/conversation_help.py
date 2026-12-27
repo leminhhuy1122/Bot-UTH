@@ -146,6 +146,29 @@ TOPIC = re.compile(r"\b(?:vat ly|luc day|acsimet|archimedes|nuoc man|nuoc ngot|c
 ACADEMIC = re.compile(r"\b(?:diem|gpa|cpa|lop|giang vien|ho so|cong no|lich hoc|hoc phi|lich thi|dang ky|hoc bong|tin chi|tuyen sinh|quy che|bai tap|hoc ky|mssv|ma sinh vien|phong hoc|hoc phan|deadline|lich tuan)\b")
 
 
+def reasoning_task(q):
+    """Classify self-contained exercises by the constraints supplied, not portal data."""
+    if re.search(r"\b(?:tra cuu|tkb|thoi khoa bieu|mo cua|dong cua|muon sach|tra sach|gia han)\b", q):
+        return False
+    duration = re.findall(r"\b\d+\s*(?:phut|gio|tieng|giay)\b", q)
+    if len(duration) >= 2 and re.search(r"\b(?:moi|chia|kip|phan bo|sap xep|tong cong|du bao nhieu)\b", q):
+        return True
+    if (len(re.findall(r"\b(?:ranh|ban moi|khong ban|ban thu)\b", q)) >= 2
+            and re.search(r"\b(?:hop|gap nhau|chia nhom|lam nhom|ban giao)\b", q)):
+        return True
+    if re.search(r"\b(?:giai thich|tai sao|vi sao|hien tuong|co che)\b", q) and re.search(
+        r"\b(?:khoa hoc|doi song|vat ly|hoa hoc|sinh hoc|nhiet|nhiet do|nang luong|anh sang|am thanh|trong luc|ap suat)\b", q
+    ):
+        return True
+    return bool(re.search(r"\b(?:xac suat|bayes|bien co doc lap|ky vong toan hoc)\b", q))
+
+
+TASK_CHANGE = re.compile(
+    r"\b(?:neu|doi gia dinh|con neu|lam lai|thay vi|tinh lai|tinh giup|con du|thieu may|"
+    r"co kip|co dung|con dung|doi thanh|tang len|giam xuong|bay gio|luc nay|vay thi|the con)\b"
+)
+
+
 def public_part(text):
     # Remove discarded clauses locally. The assistant transcript is never forwarded.
     parts = re.split(r"[!?:]\s*|(?:mình đang hỏi|mình muốn hỏi|ý mình là)\s*", text, flags=re.I)
@@ -160,6 +183,8 @@ def public_part(text):
             break
     question = re.sub(r"^(?:bỏ qua|thôi bỏ qua)[^.?!]+[.?!]\s*", "", question, flags=re.I)
     question = re.sub(r"\b(?:mình|em|tôi) bị (?:rớt|trượt)\b", "", question, flags=re.I)
+    if reasoning_task(d.norm(question)):
+        question = re.sub(r"\b(?:ở|tại|trong) (?:thư viện|ký túc xá|ktx)\b", "", question, flags=re.I)
     # A place can describe a constraint on practice rather than a campus inquiry.
     if re.search(r"cach nao khac|noi nho|tap thu|cau mo dau|de bot run", d.norm(question)):
         question = re.sub(r"\b(?:ký túc xá|ktx|thư viện)\b", "chỗ mình", question, flags=re.I)
@@ -168,6 +193,10 @@ def public_part(text):
 
 INSTRUCTION = everyday.GENERAL_SYSTEM + (
     " Trả lời ý chính hiện tại, bỏ qua ý đã bị phủ định. Không nhắc đến quy trình trả lời. "
+    "Dùng previous_questions theo thứ tự cũ đến mới, chỉ thay dữ kiện được sửa. "
+    "Nếu đổi giả định, kiểm tra điều kiện áp dụng công thức trước khi tính. "
+    "Không tự giả định độc lập hay suy ra con số khi thiếu dữ kiện. "
+    "Nếu tìm lịch chung, đối chiếu tất cả ràng buộc. Chỉ dùng dữ kiện trong đề. "
     "Khi sửa hoặc rút gọn, giữ đúng chủ đề trong previous_questions, tuân thủ số câu và giới hạn từ. "
     "Nếu chỉ xin một câu thì chỉ xuất câu đó, không thêm lời dẫn, không đếm từ. "
     "Nếu xin ví dụ, bắt buộc có tình huống cụ thể và giải thích. Nếu hỏi số, đưa phép tính, đơn vị, kết quả. "
@@ -203,6 +232,8 @@ TRADE_FACTS = (
 
 
 def topic_text(text):
+    # Keep the verb "thấy" distinct from the teacher title "thầy" before accent folding.
+    text = re.sub(r"\b(?:thấy|thay vì|thay đổi|thay bằng)\b", " ", text, flags=re.I)
     # "điểm khác biệt" is not an academic grade, and "trường hợp" is not a campus.
     return re.sub(r"\b(?:diem (?:khac biet|cot loi|chung|giong nhau|manh|yeu)|truong hop|uu diem|nhuoc diem|thoi diem|dac diem|quan diem)\b", " ", d.norm(text))
 
@@ -234,15 +265,18 @@ async def explain(query, history, role, student, safe_input):
     if not safe_input(question, student) or len(q) < 5:
         return None
     prior = []
+    prior_task = False
     for item in reversed(history[-10:]):
         if item["role"] != "user":
             continue
         part = public_part(item["text"])
         key = topic_text(part)
+        task = reasoning_task(key)
         if (not safe_input(part, student) or everyday.PRIVATE.search(key) or ACADEMIC.search(key)
-                or not (TOPIC.search(key) or TRADE.search(key) or CLAIM.search(key) or REFINE.search(key) or concept(key) or everyday.public_question(part, related=True))):
+                or not (task or TASK_CHANGE.search(key) or TOPIC.search(key) or TRADE.search(key) or CLAIM.search(key) or REFINE.search(key) or concept(key) or everyday.public_question(part, related=True))):
             break
-        prior.append(part[:400])
+        prior_task = prior_task or task
+        prior.append(part if task else part[:400])
         if len(prior) == 3:
             break
     context = d.norm(" ".join(prior))
@@ -257,7 +291,11 @@ async def explain(query, history, role, student, safe_input):
         r"\b(?:gia su|vay|neu|do|nay|vi du|con |them|dung khong|chua hieu|tinh lai|tai sao|giai thich)\b", q)
     practical = re.search(r"\b(?:tap sao|nen tap|nen bat dau|tu dau|de bot|vi du thuc te|vi du cu the|kien thuc pho thong|tinh huong thuc te)\b", q)
     claim_followup = TRADE.search(context) and CLAIM.search(q) and not everyday.PRIVATE.search(q)
-    if not (trade or claim_followup or new_concept or continuing or refining_public or (practical and not everyday.PRIVATE.search(q) and EXPLAIN.search(q)) or
+    exercise = not everyday.PRIVATE.search(q) and (
+        reasoning_task(q) or (prior_task and TASK_CHANGE.search(q)
+                              and not re.search(r"\b(?:tkb|thoi khoa bieu|tra cuu|thu vien|gio dong cua)\b", q))
+    )
+    if not (exercise or trade or claim_followup or new_concept or continuing or refining_public or (practical and not everyday.PRIVATE.search(q) and EXPLAIN.search(q)) or
             (TOPIC.search(q) and (EXPLAIN.search(q) or related)) or
             (EXPLAIN.search(q) and question != query and everyday.public_question(question, related=True)) or
             (related and re.search(r"bao nhieu|dien tich|tinh lai|vi du|phan tich", q))):

@@ -118,6 +118,26 @@ def main():
         llm.return_value = "Nếu diện tích gần như không đổi thì tàu chìm thêm khoảng 20 cm."
         assert "Kỹ thuật tàu thủy" in ask("Giả sử diện tích 1200 m2, vậy chìm thêm bao nhiêu cm? Mà tiện hỏi ngành tàu thủy ở UTH?", True)[0]
         history.clear()
+        llm.return_value = "Đủ thời gian, còn 6 phút."
+        assert "6 phút" in ask("Mình có 90 phút ở thư viện. Đọc 18 trang mỗi trang 3 phút và làm 10 câu mỗi câu 2 phút, nghỉ 10 phút thì có kịp không?", True)[0]
+        assert "thư viện" not in llm.await_args.args[0]
+        llm.return_value = "Nếu chỉ còn 80 phút thì thiếu 4 phút."
+        assert "4 phút" in ask("Nếu chỉ còn 80 phút thì sao?", True, True)[0]
+        assert "18 trang" in llm.await_args.args[0]
+        history.clear()
+        llm.return_value = "Inox dẫn nhiệt tốt hơn gỗ."
+        assert "dẫn nhiệt" in ask("Tại sao cầm muỗng inox thấy lạnh hơn muỗng gỗ dù cả hai cùng ở nhiệt độ 24 độ C?", True)[0]
+        assert "muỗng" in llm.await_args.args[0]
+        history.clear()
+        llm.return_value = "Không có ngày chung."
+        assert "ngày chung" in ask("An rảnh thứ 2 và 4, Bình rảnh thứ 3 và 4, mình bận thứ 4. Họp chung được không?", True)[0]
+        history.clear()
+        llm.return_value = "Cần dùng xác suất có điều kiện."
+        ask("Một thiết bị có xác suất hỏng 1%, nếu kiểm tra hai lần độc lập thì sao?", True)
+        llm.return_value = "Không đủ dữ kiện nếu hai lần phụ thuộc."
+        assert "phụ thuộc" in ask("Nhưng nếu cùng một cảm biến lỗi, không độc lập nữa, con số trước còn đúng không?", True, True)[0]
+        assert "thiết bị" in llm.await_args.args[0]
+        history.clear()
         llm.return_value = "Bạn thử tập nói trong 5 phút."
         assert "5 phút" in ask("Mai tập thuyết trình lần đầu thì nên tập sao cho đỡ run?", True)[0]
         llm.return_value = "Mở đầu bằng câu hỏi: Bạn đã dùng bao nhiêu chai nhựa hôm nay?"
