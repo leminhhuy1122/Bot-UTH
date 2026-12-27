@@ -146,7 +146,8 @@ def main():
         llm.reset_mock()
         llm.return_value = "Theo EXW, bên mua lo thông quan."
         assert "EXW" in ask("Ủa CIF chuyển rủi ro ở cảng đi mà? Thế EXW và DDP, ai làm thủ tục xuất nhập khẩu?", True, True)[0]
-        assert "DDP bên bán" in llm.await_args.kwargs["system_instruction"]
+        guidance = llm.await_args.kwargs["system_instruction"]
+        assert all(term in guidance for term in ("DDP bên bán", "hai nước khác nhau", "không bắt buộc mua bảo hiểm"))
         history.clear()
         assert "Phòng Đào tạo" in ask("Nếu muốn xin gia hạn học phí thì nộp ở phòng nào?")[0]
     from backend.app.services import conversation_help as ch

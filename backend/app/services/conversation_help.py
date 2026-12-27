@@ -190,7 +190,10 @@ TRADE_FACTS = (
     "Theo ICC, cả FOB và CIF đều chuyển rủi ro sang người mua khi hàng đã lên tàu tại cảng xếp. "
     "FOB bên mua lo cước chính. CIF bên bán trả cước và mua bảo hiểm đến cảng đích, "
     "điều đó không làm thay đổi mốc chuyển rủi ro. EXW bên mua lo thông quan xuất và nhập, "
-    "DDP bên bán lo cả hai và chịu thuế nhập khẩu nếu có. Nếu được hỏi lại, đính chính rõ ràng."
+    "DDP bên bán lo cả hai và chịu thuế nhập khẩu nếu có. Chỉ CIF và CIP buộc bên bán mua bảo hiểm. "
+    "EXW, FOB, DDP không bắt buộc mua bảo hiểm. Không tự thêm nghĩa vụ vào ví dụ. "
+    "Khi minh họa thủ tục xuất nhập khẩu, dùng hai nước khác nhau (ví dụ Việt Nam sang Đức), "
+    "không gán thủ tục hải quan cho vận tải nội địa thông thường. Nếu được hỏi lại, đính chính rõ ràng."
 )
 
 
