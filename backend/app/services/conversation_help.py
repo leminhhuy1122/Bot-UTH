@@ -47,6 +47,13 @@ def study_strategy(query, student):
                 lines.append(f"Như vậy đủ mốc {target:.2f} mà chưa cần học cải thiện theo giả định này.")
             else:
                 lines.append(f"Vẫn dưới mốc {target:.2f} trước khi làm tròn.")
+        alternatives = re.findall(r"\bgpa(?: ky)?(?: la| dat| xuong)? (\d(?:\.\d+)?)", numbers)
+        for alt in dict.fromkeys(map(float, alternatives)):
+            if alt == grade or not 0 <= alt <= 4:
+                continue
+            other = (old * credits + alt * n) / (credits + n)
+            comparison = ("đạt" if other >= target else "dưới") + f" mốc {target:.2f}" if target else ""
+            lines.append(f"Với cùng {n} tín chỉ và GPA {alt:.2f}, CPA dự kiến **{other:.2f}/4**" + (f", {comparison}." if comparison else "."))
     elif target and old < target < 4:
         n = math.ceil((target - old) * credits / (4 - target) - 1e-9)
         value = (old * credits + 4 * n) / (credits+n)

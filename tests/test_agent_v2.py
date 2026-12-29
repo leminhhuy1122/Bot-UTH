@@ -136,6 +136,18 @@ def main():
         assert ask("Mình học Logistics ở UTH, FOB khác CIF thế nào?",True)[1]["intent"]=="OFF_TOPIC_BLOCKED"
         history.clear()
         assert "Phòng Đào tạo" in ask("Nếu muốn xin gia hạn học phí thì nộp ở phòng nào?")[0]
+    parsed = agent.parse_plan(json.dumps({"mode": "local", "tools": ["GPA", "UNSUPPORTED"],
+                                          "session": {"tool": "fees"}, "search": "a" * 200}))
+    assert parsed.tools == ["GPA"] and len(parsed.search) == 140 and parsed.session.tool == "fees"
+    try:
+        agent.parse_plan('{"mode":"records","mssv":"999999"}')
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("untrusted model account selector accepted")
+    from backend.app.services.uth_scope import prohibited
+    assert prohibited("Viết hoàn chỉnh giúp mình một bài luận 400 chữ để mình chép nộp xin học bổng")
+    assert not prohibited("Xin số điện thoại giảng viên để hỏi tiến độ làm đồ án")
     from backend.app.services import conversation_help as ch
     group = "An rảnh thứ 2 và 4, Bình rảnh thứ 3 và 4, còn mình bận mỗi thứ 4. Họp chung được hôm nào? Chốt trước tối thứ 4."
     result = ch.group_fallback(group)

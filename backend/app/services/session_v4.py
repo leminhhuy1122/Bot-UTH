@@ -99,7 +99,7 @@ days là thao tác lên ngày bận, đổi từ ngày này sang ngày khác là
 
 CREDITS = re.compile(r"\b(\d{1,2}) *(?:tin chi|tc|tin)\b")
 PLAN = re.compile(
-    r"rang buoc|ke hoach dang ky|lich dang ky|xep lich|goi y lich|lich hoc ky toi|dang ky ky toi|lich ky sau|ky toi minh|chot lich"
+    r"rang buoc|ke hoach (?:dang ky|ky cuoi|hoc ky)|lich dang ky|xep lich|goi y lich|lich hoc ky toi|dang ky ky toi|lich ky sau|ky toi minh|chot lich"
 )
 MONEY = re.compile(r"ngan sach|trieu|\d+ *tr\b|han muc chi|chi lo duoc")
 BACK = re.compile(
@@ -374,7 +374,7 @@ async def respond(query, history, role, student, token, *, first_pass=None):
     if (
         token
         and re.search(
-            r"\b(?:xoa|huy|hay quen|hay bo) (?:het )?(?:toan bo )?(?:ke hoach|rang buoc|bo nho) (?:cu|da luu|trong phien|dang ky|nay|hoc phi|tin chi)",
+            r"\b(?:xoa|huy|hay quen|hay bo) (?:(?:het|sach|trang) )?(?:toan bo )?(?:ke hoach|rang buoc|bo nho) (?:cu|da luu|trong phien|dang ky|nay|hoc phi|tin chi)",
             q,
         )
         and not re.search(r"khong (?:xoa|huy|hay quen|hay bo)", q)
@@ -422,7 +422,7 @@ async def respond(query, history, role, student, token, *, first_pass=None):
         and re.search("cap lai|quen|lay lai|khoi phuc", q)
         and not re.search("mat khau cua|mau|mac dinh", q)
     ):
-        certificate = ""
+        certificate = " Phòng Công tác sinh viên: (028) 3512 0783." if re.search("ctsv|cong tac sinh vien", q) else ""
         if "giay xac nhan sinh vien" in q:
             certificate = "\nĐể xin giấy xác nhận sinh viên, đăng nhập cổng, chọn Hỗ trợ trực tuyến → Gửi phiếu yêu cầu, ghi mục đích sử dụng và lưu mã tiếp nhận."
         return reply(
@@ -439,7 +439,7 @@ async def respond(query, history, role, student, token, *, first_pass=None):
         )
     if re.search(r"ky tuc xa|\bktx\b|mat the sinh vien|cap lai the sinh vien|giay xac nhan|xin mo them lop", q):
         return None
-    if "mien" in q and "hoc phi" in q and re.search("diem ren luyen|giai ctf", q) and re.search("tin don|nghe|dung khong", q):
+    if "mien" in q and "hoc phi" in q and re.search("diem ren luyen|giai ctf|cpa|gpa", q) and re.search("tin don|nghe|dung khong|co can cu", q):
         return reply("UNAVAILABLE", "Mình chưa có căn cứ xác nhận miễn học phí theo thành tích được nêu. Hãy kiểm tra thông báo miễn giảm của trường hoặc liên hệ Phòng Công tác sinh viên.")
     if q in ("mon tien quyet la gi", "hoc phan tien quyet la gi"):
         return reply(
@@ -515,11 +515,14 @@ async def respond(query, history, role, student, token, *, first_pass=None):
             + d._other_fees(student, role == "parent").text,
             "payment",
         )
-    if role == "guest" and "xuat sac" in q and "gioi" in q and "ren luyen" in q:
+    if role == "guest" and "xuat sac" in q and "gioi" in q and re.search("ren luyen|danh hieu", q):
         from .curated_knowledge import find_curated_answer
         criteria = find_curated_answer("điều kiện xếp loại Giỏi và Xuất sắc theo GPA")
         if criteria and criteria.get("tc_id") == "TC06":
-            return reply("POLICY", criteria["reply"])
+            note = ""
+            if "cai thien" in q and "diem f" in q:
+                note = "Môn bắt buộc điểm F cần học lại. Môn đã đạt D hoặc C có thể học cải thiện theo quy chế khóa và không được cộng tín chỉ lần hai.\n"
+            return reply("POLICY", note + criteria["reply"])
     if re.search("xep loai gioi|dat loai gioi", q) and "cpa" in q and role == "guest":
         return reply(
             "POLICY",

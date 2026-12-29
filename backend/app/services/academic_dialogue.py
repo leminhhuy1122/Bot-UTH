@@ -511,6 +511,9 @@ async def respond(query, history, role, student, kind="", catalog=None, *, first
 
     service = lookup(q, student, d.now_vn().date())
     if service:
+        if re.search("ky tuc xa|ktx", q) and "dai tra" in q and "chat luong cao" in q and "tin chi" in q:
+            service += (f"\nĐơn giá demo mỗi tín chỉ: đại trà {STANDARD_RATE:,} đ, chất lượng cao {CLC_RATE:,} đ."
+                        "\nChương trình hoàn toàn bằng tiếng Anh: học phần tiếng Việt 980.000 đ/TC, học phần tiếng Anh 1.500.000 đ/TC.")
         return (
             d.Answer("CAMPUS_DEMO", service + "\n\n_" + LABEL + "_"),
             None,
@@ -879,7 +882,7 @@ def multi(query, q, s, role, history):
         matches = [
             m
             for m in catalogue()
-            if any(
+            if norm(m) in q or any(
                 key in norm(m) and re.search(pattern, q)
                 for key, pattern in aliases.items()
             )
@@ -888,10 +891,11 @@ def multi(query, q, s, role, history):
             return result(
                 "Trong danh mục mô phỏng có "
                 + ", ".join(matches)
+                + (". UTH có 3 cơ sở, cơ sở chính ở số 2 Võ Oanh, Bình Thạnh" if "co so chinh" in q else "")
                 + ". Đây là danh mục của bản demo. Để xác nhận ngành tuyển sinh và chỉ tiêu năm nay, bạn cần đối chiếu thông báo tuyển sinh của UTH."
                 + (
                     " Mình chưa thấy ngành Y hoặc Dược trong danh mục này."
-                    if re.search("bac si|y khoa|nganh duoc", q)
+                    if re.search("bac si|y (?:da )?khoa|nganh duoc", q)
                     else ""
                 ),
                 "PROGRAMS",
@@ -915,12 +919,15 @@ def multi(query, q, s, role, history):
             )
         if "ren luyen" in q and s.get("trainingPoint") is not None:
             lines.append(f"Điểm rèn luyện: {s['trainingPoint']}/100.")
+            if "xep loai" in q:
+                rank = next(label for cutoff, label in [(3.6,"Xuất sắc"),(3.2,"Giỏi"),(2.5,"Khá"),(2,"Trung bình"),(0,"Yếu")] if s["cpa4"] >= cutoff)
+                lines.append(f"Xếp loại tích lũy theo CPA: {rank}.")
             if "xuat sac" in q:
                 term = next(iter(s.get("semestersGrades") or []), {})
                 subjects = term.get("courses") or []
                 meets = s["gpa4"] >= 3.6 and s["trainingPoint"] >= 90
                 if not meets or any(c.get("scoreLetter") == "F" for c in subjects):
-                    lines.append("Chưa đạt tiêu chí Xuất sắc của kỳ trong dữ liệu demo.")
+                    lines.append("Chưa đạt tiêu chí Xuất sắc của kỳ trong dữ liệu demo. Cần GPA ≥ 3.60, điểm rèn luyện ≥ 90 và không có môn F.")
                 elif subjects and all(c.get("scoreLetter") for c in subjects):
                     lines.append("Đạt các mốc tham khảo cho Sinh viên Xuất sắc (GPA ≥ 3.60, rèn luyện ≥ 90, không có điểm F). Cần chờ quyết định xét chính thức.")
                 else:

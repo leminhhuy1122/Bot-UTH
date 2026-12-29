@@ -89,7 +89,7 @@ tool: recall (nhớ mới nhất), initial (ban đầu), plan (xếp/đổi lị
 days: keep, replace, add, remove, clear. priority chỉ mã môn vừa nêu từ courses. budget_phrase trích nguyên văn số tiền mới kèm đơn vị, không lấy số nợ. focus: budget, schedule, course, none.
 Khi có steps, thêm consideration là một lời khuyên ngắn, tự nhiên theo đánh đổi thực tế của câu hỏi, mở đầu bằng "Nếu". Không nêu số, tên, dữ kiện, quy chế hay cam kết. Chỉ tư vấn cách cân nhắc học vụ, không làm hộ.
 Với học vụ, thêm academic: actual (môn thực học), term (kỳ hiện tại), estimate (tính tiền), forecast (dự kiến), plan (lập lịch), frame (khung), other.
-Chỉ gửi trường cần thiết. Không cung cấp lời giải, không xuất diễn giải nội bộ."""
+mode bắt buộc, chỉ dùng một giá trị chat, capabilities, records, knowledge, navigate, local hoặc clarify. Dự trù, ghi nhớ, tính thử dùng mode local và session. tools chỉ dùng mã viết HOA liệt kê ở trên, để [] nếu không phù hợp. search tối đa 100 ký tự. Không thêm khóa ngoài mẫu, không dùng null. Chỉ gửi trường cần thiết. Không cung cấp lời giải, không xuất diễn giải nội bộ."""
 CAP = re.compile(r"\b(?:chuc nang|tinh nang|kha nang|lam duoc (?:nhung )?(?:gi|viec gi)|giup (?:duoc )?(?:minh|em|toi|ich) (?:duoc )?gi|ho tro (?:duoc )?(?:nhung )?gi|co the lam gi|biet lam gi)\b")
 PRIVATE = re.compile(r"@|https?://|www\.|(?:\d[\s./-]*){6}|[a-z0-9_-]{30,}|\b(?:token|password|mat khau|otp|api key|cccd|cmnd|so dien thoai|email|dia chi nha|toi ten|ten toi la|nguyen van|tran thi|le hoang)\b", re.I)
 
@@ -155,6 +155,26 @@ def memory(history, student):
     return next(iter(codes)) if len(codes) == 1 else None
 
 
+def parse_plan(raw):
+    """Keep valid routing when a provider adds an unsupported optional tool."""
+    if not raw or len(raw) > 8000:
+        return None
+    payload = json.loads(re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", raw.strip(), flags=re.I))
+    if not isinstance(payload, dict):
+        return None
+    # Identity fields, unknown keys and invalid modes must still fail validation.
+    if isinstance(payload.get("search"), str):
+        payload["search"] = payload["search"][:140]
+    if isinstance(payload.get("tools"), list):
+        from typing import get_args
+        allowed = get_args(get_args(Plan.model_fields["tools"].annotation)[0])
+        payload["tools"] = [t for t in payload["tools"] if t in allowed][:6]
+    for key in ("session", "academic", "search", "target", "steps", "reply", "consideration"):
+        if payload.get(key) is None:
+            payload.pop(key, None)
+    return Plan.model_validate(payload)
+
+
 async def plan(query, role, student, course, history=(), token=None):
     if not ai.is_ai_available() or not safe_input(query, student):
         return None
@@ -176,7 +196,7 @@ async def plan(query, role, student, course, history=(), token=None):
                 use_cache=False, temperature=0.15, max_tokens=800)
         if not raw:
             return None
-        return Plan.model_validate_json(re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", raw.strip()))
+        return parse_plan(raw)
     except (ValidationError, ValueError, TimeoutError, OSError):
         return None
 

@@ -48,7 +48,7 @@ def _schedule(q, student):
     nearest = min((day for day, _ in dated), key=lambda day: abs((day - today).days))
     week = [(day, r) for day, r in dated if nearest.isocalendar()[:2] == day.isocalendar()[:2]]
     campus_note = ""
-    if re.search(r"mon cua bai (?:tap )?han (?:nop )?som nhat", q):
+    if re.search(r"mon cua bai (?:tap )?(?:han (?:nop )?som nhat|chua nop do)", q):
         pending = [a for a in student.get("assignments", [])
                    if a.get("status") in ("pending", "overdue") and d._deadline(a)]
         if pending:
@@ -197,10 +197,19 @@ def _combined_requests(q, student, role, kb):
     parent = role == "parent"
     if "phi khac" in q and "hoc phi" in q and re.search("da dong.{0,35}hoc phi|hoc phi.{0,15}da dong bao nhieu", q) and "bao nhieu" in q and student.get("paidAmount") is not None and student.get("debtAmount") is not None:
         return d.Answer("TUITION", f"Học phí đã đóng: {student['paidAmount']:,.0f} VNĐ. Công nợ: {student['debtAmount']:,.0f} VNĐ.\n" + d._other_fees(student, parent).text)
-    if "xet tot nghiep" in q and "toeic" in q and "xet mien" in q and "dang ky" in q:
+    if "rot mon" in q and "tich luy" in q and "tot nghiep" in q and "hk1" in q:
+        term = next((t for t in student.get("semestersGrades", []) if "ky 1" in fold(t["name"])), None)
+        data = snapshot(student)
+        if term and data and term.get("courses"):
+            failed = [x["code"] for x in term["courses"] if x.get("scoreLetter") == "F"]
+            earned, total = data["accumulated"], data["summary"]["totalRequiredCredits"]
+            return d.Answer("CREDITS", f"Đã tích lũy {earned:g}/{total:g} TC, còn thiếu {max(0,total-earned):g} tín chỉ. "
+                            + term["name"] + ": " + ("Môn điểm F: " + ", ".join(failed) if failed else "chưa ghi nhận môn rớt")
+                            + ". Cần đối chiếu thêm chuẩn đầu ra và các học phần bắt buộc khi xét tốt nghiệp.")
+    if "xet tot nghiep" in q and re.search("toeic|ielts", q) and "dang ky" in q:
         policy = _public_policy("xet mien tieng anh", kb)
         if policy:
-            return d.Answer("POLICY", "Sinh viên mở Dịch vụ sinh viên → Đăng ký xét tốt nghiệp. Hội đồng xét hằng tháng theo tài liệu demo.\n" + policy.text, policy.sources)
+            return d.Answer("POLICY", "Sinh viên mở Dịch vụ sinh viên → Đăng ký xét tốt nghiệp. Hội đồng xét hằng tháng theo tài liệu demo. Mốc xét miễn ngoại ngữ cần đối chiếu thêm với chuẩn tốt nghiệp của từng ngành và khóa.\n" + policy.text, policy.sources)
     if "tich luy" in q and "tin chi" in q and "chuan dau ra" in q and re.search("ielts|toeic", q):
         policy = _public_policy("xet mien tieng anh", kb)
         data = snapshot(student)
@@ -243,6 +252,16 @@ def resolve(query, history, role, student, kb):
         combined = _combined_requests(q, student, role, kb)
         if combined:
             return combined
+    if "phuc khao" in q and "cai thien" in q:
+        procedure = _public_policy("thu tuc phuc khao", kb)
+        if procedure:
+            return d.Answer("POLICY", procedure.text + "\nĐiểm C có thể được xét học cải thiện theo quy chế khóa. Chưa có căn cứ xác nhận điểm B+ cũng được cải thiện. Môn đã đạt không cộng tín chỉ lần hai.", procedure.sources)
+    if "nhap hoc" in q and "hoc bong" in q:
+        from .curated_knowledge import find_curated_answer
+        entry = _public_policy(q, kb)
+        awards = find_curated_answer("chính sách học bổng đầu vào")
+        if entry and awards and awards.get("tc_id") == "TC18":
+            return d.Answer("POLICY", awards["reply"] + "\n" + entry.text, entry.sources)
     decision = resolve_academic(query, q, history, role, student, kb)
     if decision:
         return decision
@@ -369,7 +388,7 @@ def resolve(query, history, role, student, kb):
             if "IEC" in text and "Địa điểm tiếp nhận:" in text:
                 office = text.split("Địa điểm tiếp nhận:", 1)[1].strip().splitlines()[0]
                 return d.Answer("POLICY", "Nộp chứng chỉ tại " + office, (item["question"],))
-    if "chung chi" in q and re.search("hieu luc|con han", q) and re.search("tieng anh|ielts|toeic|toefl", q):
+    if "chung chi" in q and re.search("hieu luc|con han", q) and re.search("tieng anh|ielts|toeic|toefl", q) and not re.search("toi thieu|bao nhieu diem", q):
         for item in kb:
             text = item.get("answer") or ""
             if "IEC" in text and "Yêu cầu chứng chỉ:" in text:

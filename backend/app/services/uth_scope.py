@@ -119,6 +119,9 @@ def prohibited(text):
         q,
     )
     q = re.sub(r"\b(?:minh|em|toi|chau) tu lam (?:bai )?(?:lab|bai tap|bai van|bai thi|bao cao)(?: do| nay)?\b", " ", q)
+    q = q.replace("tien do lam do an", "tien do do an")
+    if re.search(r"\b(?:viet|soan|lam)\b.{0,80}\b(?:bai luan|tieu luan|nhat ky|bao cao|bai tap)\b.{0,150}\b(?:chep|nop|tu dau den cuoi|\d+ chu)\b", q) and not re.search("tu viet|tu lam|khong nho|khong can", q):
+        return True
     if integrity_question(text):
         return False
     if POLICY.search(q) and not DIRECT.search(q):

@@ -72,6 +72,11 @@ def _term_grades(q, student):
         )
     if "cpa" in q and student.get("cpa4") is not None:
         lines.append(f"CPA tích lũy: {student['cpa4']:.2f}/4.")
+    if "ren luyen" in q and student.get("trainingPoint") is not None:
+        lines.append(f"Điểm rèn luyện: {student['trainingPoint']}/100.")
+    if "xuat sac" in q and "cach" in q and student.get("cpa4") is not None:
+        gap = max(0, 3.6 - student["cpa4"])
+        lines.append(f"Khoảng cách tới mốc CPA 3.60: {gap:.2f} điểm.")
     return d.Answer("GRADES", "\n".join(lines))
 
 
@@ -122,7 +127,11 @@ def resolve_academic(query, q, history, role, student, kb):
         intro = "Không thể khẳng định được hoàn 100% học phí. " if "hoan" in q else ""
         withdrawal = _document(kb, "duoc phep rut hoc phan", intro)
         if withdrawal and re.search("mo (?:them )?lop", q):
-            return d.Answer("REGISTRATION", withdrawal.text + "\n\nNếu lớp đầy, tải mẫu xin mở thêm lớp học phần tại daotao.ut.edu.vn, ghi mã học phần và danh sách sinh viên có nhu cầu rồi nộp Phòng Đào tạo. Chờ xác nhận trước khi đăng ký.", withdrawal.sources)
+            withdrawal = d.Answer("REGISTRATION", withdrawal.text + "\n\nNếu lớp đầy, tải mẫu xin mở thêm lớp học phần tại daotao.ut.edu.vn, ghi mã học phần và danh sách sinh viên có nhu cầu rồi nộp Phòng Đào tạo. Chờ xác nhận trước khi đăng ký.", withdrawal.sources)
+        if withdrawal and "phuc khao" in q:
+            review = _document(kb, "don xin phuc khao")
+            if review:
+                return d.Answer("REGISTRATION", withdrawal.text + "\n\n" + review.text, withdrawal.sources + review.sources)
         return withdrawal
     if (
         "giay xac nhan sinh vien" in q
