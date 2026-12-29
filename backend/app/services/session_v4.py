@@ -374,9 +374,15 @@ async def respond(query, history, role, student, token):
         and re.search("may thang|bao nhieu thang|bao lau", q)
         and not re.search("so sanh|tot nghiep|hoc phi|nop don", q)
     ):
+        sports = ""
+        if re.search("the chat|gdtc", q):
+            from .curated_knowledge import find_curated_answer
+            options = find_curated_answer("các môn giáo dục thể chất")
+            if options and options.get("tc_id") == "TC14":
+                sports = options["reply"] + "\n\n"
         return reply(
             "POLICY",
-            "Theo dữ liệu UTH Demo, học kỳ doanh nghiệp thường kéo dài **3 đến 6 tháng**, tương ứng 12 tín chỉ. Thời gian cụ thể tùy kế hoạch từng ngành và doanh nghiệp.",
+            sports + "Theo dữ liệu UTH Demo, học kỳ doanh nghiệp thường kéo dài **3 đến 6 tháng**, tương ứng 12 tín chỉ. Thời gian cụ thể tùy kế hoạch từng ngành và doanh nghiệp.",
         )
     if (
         "bao luu" in q
@@ -393,9 +399,12 @@ async def respond(query, history, role, student, token):
         and re.search("cap lai|quen|lay lai|khoi phuc", q)
         and not re.search("mat khau cua|mau|mac dinh", q)
     ):
+        certificate = ""
+        if "giay xac nhan sinh vien" in q:
+            certificate = "\nĐể xin giấy xác nhận sinh viên, đăng nhập cổng, chọn Hỗ trợ trực tuyến → Gửi phiếu yêu cầu, ghi mục đích sử dụng và lưu mã tiếp nhận."
         return reply(
             "ACCOUNT",
-            "Chọn **Quên mật khẩu?** ở trang đăng nhập cổng sinh viên. Nếu không khôi phục được, liên hệ Ban Quản trị mạng hoặc gửi yêu cầu tại https://support.ut.edu.vn. Đừng gửi mật khẩu hay mã xác thực vào chat.",
+            "Chọn **Quên mật khẩu?** ở trang đăng nhập cổng sinh viên. Nếu không khôi phục được, liên hệ Ban Quản trị mạng hoặc gửi yêu cầu tại https://support.ut.edu.vn. Đừng gửi mật khẩu hay mã xác thực vào chat." + certificate,
         )
     if "cong ho tro truc tuyen" in q and not re.search(
         "giay|don|dang ky|hoc phi|so dien thoai|phong", q
@@ -516,7 +525,7 @@ async def respond(query, history, role, student, token):
     )
     compare = (
         data
-        and re.search("ngan sach|du tru|trong chat|trong cuoc chat|trong phien", q)
+        and re.search("ngan sach|du tru|trong chat|ke hoach chat|trong cuoc chat|trong phien", q)
         and re.search("cong no|no that|da dong|thuc te da", q)
     )
     planning = (

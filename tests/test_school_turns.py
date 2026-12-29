@@ -19,6 +19,13 @@ sessions = [
         ("Môn của bài tập hạn sớm nhất học thứ mấy, phòng nào?", "E2.104 SE3011"),
         ("Mình tích lũy bao nhiêu tín chỉ và chuẩn đầu ra IELTS, TOEIC?", "60/145 6.0 600"),
     ]),
+    ("combo", "guest", [
+        ("Ở UTH có những môn giáo dục thể chất nào và học kỳ doanh nghiệp kéo dài mấy tháng?", "Vovinam 6 tháng"),
+        ("Quên mật khẩu cổng sinh viên hoặc muốn xin giấy xác nhận sinh viên thì làm ở đâu?", "mật khẩu phiếu"),
+    ]),
+    ("combo-payment", "student", [
+        ("Đơn xin gia hạn học phí nộp ở phòng nào, muốn thanh toán trực tuyến thì vào đâu?", "phòng payment.ut.edu.vn"),
+    ]),
     ("guardian", "parent", [
         ("Bố muốn xin số điện thoại riêng của giảng viên dạy con bố.", "Cháu !Mình khoa"),
     ]),

@@ -169,6 +169,8 @@ def deadline_help(query, q, student, role, previous, kb):
                 reply += "\n\n**Bài tập**\n" + tasks.text
                 if "quá hạn" in tasks.text.lower():
                     reply += " Hỏi giảng viên ngay xem còn được nộp muộn không."
+    if re.search("thanh toan (?:truc tuyen|online)|dong (?:hoc phi )?online", q):
+        reply += "\nKhi có thể thanh toán, mở **Cổng thanh toán trực tuyến** tại https://payment.ut.edu.vn và đối chiếu số tiền trước khi xác nhận."
     return d.Answer("TUITION_EXTENSION", reply, sources)
 
 
