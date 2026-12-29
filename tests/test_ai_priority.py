@@ -8,6 +8,26 @@ from backend.app.services import gemini_ai as ai
 
 
 async def check():
+    with patch.object(ai.time, "monotonic", return_value=0) as clock:
+        circuit = ai.CircuitBreaker(transient_seconds=12)
+        for _ in range(3):
+            circuit.record_failure()
+        assert not circuit.can_execute()
+        clock.return_value = 12
+        assert circuit.can_execute() and not circuit.can_execute()
+        circuit.record_failure()
+        clock.return_value = 35
+        assert not circuit.can_execute()
+        clock.return_value = 36
+        assert circuit.can_execute()
+        circuit.record_success()
+        assert circuit.can_execute()
+        circuit.record_failure(is_quota_exceeded=True)
+        clock.return_value = 95
+        assert not circuit.can_execute()
+        clock.return_value = 96
+        assert circuit.can_execute()
+
     calls = []
     status = 200
 

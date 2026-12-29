@@ -49,28 +49,23 @@ if GEMINI_API_KEY:
 # 1. CIRCUIT BREAKER CHỐNG KẸT VÀ CẠN TOKEN (RUNAWAY / RETRY STORM PROTECTION)
 # ==============================================================================
 class CircuitBreaker:
-    """
-    Cơ chế ngắt mạch tự động:
-    Nếu OpenAI gặp lỗi 429 (Hết Quota/Rate Limit) hoặc lỗi liên tiếp >= 3 lần:
-    Ngắt mạch trong 60 giây, chuyển thẳng sang Gemini hoặc Fallback nội bộ.
-    Tuyệt đối không gửi request hàng loạt làm kẹt và hết sạch token.
-    """
-    def __init__(self, failure_threshold: int = 3, recovery_time_seconds: float = 60.0):
+    """One recovery probe per worker. Back off longer on repeated outages."""
+    def __init__(self, failure_threshold: int = 3, recovery_time_seconds: float = 60.0,
+                 transient_seconds: float = 60.0):
         self.failure_threshold = failure_threshold
         self.recovery_time = recovery_time_seconds
+        self.transient_seconds = min(transient_seconds, recovery_time_seconds)
         self.failure_count = 0
-        self.state = "CLOSED"  # "CLOSED" (Bình thường), "OPEN" (Đang ngắt mạch), "HALF_OPEN" (Thử nghiệm)
-        self.last_failure_time = 0.0
+        self.state = "CLOSED"
+        self.retry_at = 0.0
 
     def can_execute(self) -> bool:
-        now = time.time()
-        if self.state == "OPEN":
-            if now - self.last_failure_time > self.recovery_time:
-                logger.info("[CircuitBreaker] Hết thời gian ngắt mạch. Chuyển sang HALF_OPEN để thăm dò...")
-                self.state = "HALF_OPEN"
-                return True
-            return False
-        return True
+        if self.state == "CLOSED":
+            return True
+        if self.state == "OPEN" and time.monotonic() >= self.retry_at:
+            self.state = "HALF_OPEN"
+            return True
+        return False
 
     def record_success(self):
         if self.state in ["HALF_OPEN", "OPEN"] or self.failure_count > 0:
@@ -80,14 +75,14 @@ class CircuitBreaker:
 
     def record_failure(self, is_quota_exceeded: bool = False):
         self.failure_count += 1
-        self.last_failure_time = time.time()
-        if is_quota_exceeded or self.failure_count >= self.failure_threshold:
+        if is_quota_exceeded or self.failure_count >= self.failure_threshold or self.state == "HALF_OPEN":
             self.state = "OPEN"
-            logger.warning(
-                f"[CircuitBreaker] CẢNH BÁO: Phát hiện lỗi provider (Quota/Lỗi liên tiếp {self.failure_count}). "
-                f"Tự động NGẮT MẠCH trong {self.recovery_time}s để bảo vệ token! Chuyển sang dự phòng."
+            consecutive = max(0, self.failure_count - self.failure_threshold)
+            delay = self.recovery_time if is_quota_exceeded else min(
+                self.recovery_time, self.transient_seconds * 2 ** min(6, consecutive)
             )
-
+            self.retry_at = max(self.retry_at, time.monotonic() + delay)
+            logger.warning("AI circuit open for %.1fs (failures=%d)", delay, self.failure_count)
 
 
 # ==============================================================================
@@ -192,7 +187,7 @@ FABLE_MODEL = os.getenv("ANTHROPIC_MODEL", "").strip() or "claude-sonnet-5-6"
 FABLE_TOKEN = (os.getenv("ANTHROPIC_AUTH_TOKEN", "").strip()
                if os.getenv("ANTHROPIC_BASE_URL", "").strip().rstrip("/") == FABLE_URL else "")
 DEFAULT_ORDER = ("fable", "openai", "gemini", "groq")
-breakers = {name: CircuitBreaker() for name in DEFAULT_ORDER}
+breakers = {name: CircuitBreaker(transient_seconds=12 if name == "fable" else 60) for name in DEFAULT_ORDER}
 last_model = ContextVar("last_model", default="none")
 # Process-local aggregates only. Never retain prompts, student identities or keys.
 _usage = {}
@@ -306,6 +301,8 @@ async def generate_response(
                     breaker.record_failure()
                     break
             except asyncio.CancelledError:
+                if breaker.state == "HALF_OPEN":
+                    breaker.record_failure()
                 _count(provider, model, failed=True)
                 raise
             except Exception as exc:
