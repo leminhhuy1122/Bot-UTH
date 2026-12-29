@@ -51,7 +51,7 @@ from backend.app.services.nlp_engine import (
 from backend.app.services.gemini_ai import generate_response, is_ai_available
 from backend.app.services import dialogue as dialogue_engine, everyday
 from backend.app.services.dialogue import Answer, decide
-from backend.app.services.study_coach import SYSTEM, safe_suggestion, study_brief
+from backend.app.services import uth_scope
 from backend.app.api.v1.admin import bot_config, reload_knowledge_cache
 from backend.app.services.curated_knowledge import find_curated_answer
 
@@ -253,7 +253,7 @@ def _check_out_of_scope_general_gate(
     if is_greeting_or_ack(effective_query):
         return (
             "GREETING",
-            "Chào bạn! Mình là **UTH Assistant**. Bạn muốn hỏi về trường hay trò chuyện một chút?",
+            "Chào bạn! Mình là **UTH Assistant**. Bạn muốn tra cứu thông tin nào của trường?",
             "UTH Domain Gate (Greeting)"
         )
     if (
@@ -1857,32 +1857,22 @@ async def _route_personal(query, history, role, student, kb):
 
 async def _dialogue_result(query, history, role, student, kb, db, client_ip, start):
     from backend.app.services import portal_navigation, agent_v2
+    if not uth_scope.allowed(query, history):
+        duration = int((time.time() - start) * 1000)
+        record_audit(db, role, client_ip, query, False, "OFF_TOPIC_BLOCKED", OFF_TOPIC_REFUSAL_MESSAGE, duration)
+        return {"success": True, "data": {"reply": OFF_TOPIC_REFUSAL_MESSAGE, "citations": [],
+                "mode": "authenticated" if role == "student" else role,
+                "metadata": {"intent": "OFF_TOPIC_BLOCKED", "engine": "UTH Domain Lock",
+                             "latencyMs": duration, "action": None}}}
     planned, planned_guide, engine = await agent_v2.respond(
         query, history, role, student, kb, _public_reply, bot_config)
     original_query = query
     query = dialogue_engine.active_request(query)
-    greeting = dialogue_engine.social(dialogue_engine.norm(query))
-    brief = study_brief(query, history, role) if not planned and not greeting and (student or role == "guest") else None
     guide = portal_navigation.guide(query, history) if student and role == "student" else None
     if planned:
         answer, guide = planned, planned_guide
     elif guide:
         answer = Answer("NAVIGATION", guide[0])
-    elif brief:
-        suggestion = None
-        if brief.prompt:
-            try:
-                suggestion = await asyncio.wait_for(generate_response(
-                    prompt=brief.prompt, system_instruction=SYSTEM, history=[],
-                    temperature=0.45, max_tokens=300, role=role, use_cache=False,
-                ), timeout=9)
-            except Exception:
-                logger.warning("Study coach unavailable. Using local suggestion.")
-        if safe_suggestion(suggestion):
-            engine = "UTH Study + LLM"
-        else:
-            suggestion = brief.fallback
-        answer = Answer("STUDY_COACH", "\n\n".join(filter(None,[brief.heading, suggestion])))
     else:
         local = everyday.local_answer(query, history, dialogue_engine.now_vn())
         answer = Answer(*local) if local else decide(query, history, role, student, kb)
@@ -1890,24 +1880,6 @@ async def _dialogue_result(query, history, role, student, kb, db, client_ip, sta
             answer = await _route_personal(query, history, role, student, kb)
             if answer:
                 engine = "UTH Dialogue + LLM Router"
-        if not answer:
-            prompt = everyday.general_prompt(query, history)
-            if prompt and not everyday.contains_profile_data(prompt, student):
-                generated = None
-                try:
-                    generated = await asyncio.wait_for(generate_response(
-                        prompt=prompt, system_instruction=everyday.GENERAL_SYSTEM,
-                        history=[], temperature=0.45, max_tokens=480, role=role,
-                        use_cache=False,
-                    ), timeout=9)
-                except Exception:
-                    logger.warning("General conversation unavailable")
-                if everyday.safe_general_reply(generated):
-                    engine = "UTH General + LLM"
-                    answer = Answer("GENERAL_AI", generated.strip())
-                else:
-                    answer = Answer("GENERAL_UNAVAILABLE",
-                        "Mình chưa trả lời được câu này vì trợ lý AI đang gián đoạn. Bạn thử lại sau một chút nhé.")
     if not answer and query != original_query:
         # Don't let the FAQ or full-profile fallback restore a cancelled topic.
         answer = Answer("CLARIFY", "Mình đã bỏ qua phần bạn không cần. Bạn nói rõ hơn mục muốn xem nhé.")

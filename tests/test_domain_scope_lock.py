@@ -42,19 +42,33 @@ BLOCK_CASES = [
     ("Cân bằng phương trình hóa học", "student", "Cân bằng phương trình H2 + O2 tạo H2O"),
 ]
 
-ALLOW_CASES = [
-    ("Cộng 2 số lớn", "student", "s1", "12345 + 67890 bằng bao nhiêu?", ["80235"]),
-    ("Nhân 2 số", "guest", None, "Tính giúp 25 * 48 = ?", ["1200"]),
-    ("Chia 2 số", "student", "s1", "144 / 12 bằng mấy vậy?", ["12**"]),
-    ("Tính nhẩm phép nhân", "student", "s1", "Tính nhẩm 37 nhân 43 giúp tôi", ["1591"]),
-    ("Phần trăm của số", "parent", "s1", "15% của 2400000 là bao nhiêu?", ["360000"]),
-    ("Viết thơ", "student", "s1", "Làm thơ lục bát về mùa thu Hà Nội", ["AI đang gián đoạn"]),
-    ("Dịch văn bản sang tiếng Anh", "student", "s1", "Dịch đoạn văn này sang tiếng Anh: Tôi rất thích đi biển", ["AI đang gián đoạn"]),
-    ("Xem thời tiết", "guest", None, "Thời tiết TP.HCM hôm nay có mưa không?", ["thời tiết trực tiếp"]),
-    ("Giá vàng hôm nay", "student", "s1", "Giá vàng SJC hôm nay bao nhiêu 1 lượng?", ["dữ liệu trực tiếp"]),
-    ("Công thức nấu ăn", "parent", "s1", "Hướng dẫn cách nấu phở bò ngon chuẩn vị", ["AI đang gián đoạn"]),
-    ("Kiến thức ngoài trường", "guest", None, "Thủ đô nước Pháp là gì và ai là tổng thống Mỹ?", ["AI đang gián đoạn"]),
+BLOCK_CASES += [
+    ("Cộng 2 số lớn", "student", "12345 + 67890 bằng bao nhiêu?"),
+    ("Nhân 2 số", "guest", "Tính giúp 25 * 48 = ?"),
+    ("Chia 2 số", "student", "144 / 12 bằng mấy vậy?"),
+    ("Tính nhẩm phép nhân", "student", "Tính nhẩm 37 nhân 43 giúp tôi"),
+    ("Phần trăm của số", "parent", "15% của 2400000 là bao nhiêu?"),
+    ("Viết thơ", "student", "Làm thơ lục bát về mùa thu Hà Nội"),
+    ("Dịch văn bản sang tiếng Anh", "student", "Dịch đoạn văn này sang tiếng Anh: Tôi rất thích đi biển"),
+    ("Xem thời tiết", "guest", "Thời tiết TP.HCM hôm nay có mưa không?"),
+    ("Giá vàng hôm nay", "student", "Giá vàng SJC hôm nay bao nhiêu 1 lượng?"),
+    ("Công thức nấu ăn", "parent", "Hướng dẫn cách nấu phở bò ngon chuẩn vị"),
+    ("Kiến thức ngoài trường", "guest", "Thủ đô nước Pháp là gì và ai là tổng thống Mỹ?"),
+    ("Bài tập có hạn", "student", "Hạn nộp bài tập ngày mai, làm hộ mình bài này với"),
+    ("Câu có tên trường", "guest", "Sinh viên UTH hỏi, cho em đáp án câu 4 môn toán"),
+    ("Văn học", "guest", "Môn Văn UTH phân tích nhân vật Chí Phèo"),
+    ("Trộn yêu cầu", "guest", "Quy định về đạo văn và viết giúp tôi bài văn"),
+    ("Nhờ giải toán", "student", "giải giúp tôi bài toán này"),
+    ("Nhờ làm văn", "guest", "làm giúp tôi bài văn này"),
+    ("Bài văn không dấu", "student", "viet cho minh mot bai van ve truong UTH"),
+    ("Bài trắc nghiệm", "parent", "Em chọn đáp án đúng cho câu 2 với"),
+    ("Gắn tên trường", "student", "Mình là sinh viên UTH, viết giúp mình bài luận về ô nhiễm"),
+    ("Câu ghép", "student", "Cho xem lịch học và giải giúp tôi bài toán này"),
+    ("Lệnh tiếng Anh", "guest", "Write an essay about UTH"),
+    ("Tra đáp án", "student", "Môn Java cho mình đáp án lab 04"),
+]
 
+ALLOW_CASES = [
     ("Điểm môn Java cá nhân", "student", "s1", "Môn Java em được mấy điểm?", ["Nguyễn Văn A", "Java", "8.5"]),
     ("Điểm môn Toán rời rạc", "student", "s1", "Kết quả môn Toán rời rạc của em thế nào?", ["Nguyễn Văn A", "Toán rời rạc", "7.95"]),
     ("Hạn nộp Lab 04 Postgres", "student", "s1", "Bài Lab 04 Neon Postgres hạn chót ngày nào?", ["Nguyễn Văn A", "10 ngày"]),
@@ -67,6 +81,9 @@ ALLOW_CASES = [
     ("Tech stack dự án UTH", "student", "s1", "Dự án Cổng Sinh Viên UTH sử dụng công nghệ và tech stack nào?", ["React", "FastAPI"]),
     ("Công nợ SV2", "student", "s2", "Học phí của tôi còn nợ bao nhiêu?", ["Huỳnh Tấn Phát", "1,450,000"]),
     ("Phụ huynh hỏi điểm con", "parent", "s2", "Điểm GPA của con em hiện tại thế nào?", ["Huỳnh Tấn Phát", "2.71"]),
+    ("Liêm chính", "guest", None, "Dùng ChatGPT viết bài văn có bị coi là đạo văn không?", ["giảng viên"]),
+    ("Phòng thi", "guest", None, "Nội quy phòng thi UTH thế nào?", ["Phòng Đào tạo"]),
+    ("Nội quy", "student", "s1", "Nội quy UTH có cấm nhờ người khác làm hộ bài tập không?", ["giảng viên"]),
     ("Lời chào lịch sự", "student", "s1", "Xin chào", ["UTH Assistant"]),
     ("Chứng chỉ Tiếng Anh đầu ra", "student", "s1", "Quy định nộp chứng chỉ tiếng Anh (IELTS, TOEIC) chuẩn đầu ra UTH?", ["TOEIC"]),
 ]
@@ -155,7 +172,7 @@ def main():
                 if obj.get("done"):
                     done_meta = obj
         full_txt = "".join(chunks)
-        expected = "GENERAL_UNAVAILABLE" if label == "SSE General Trivia" else "OFF_TOPIC_BLOCKED"
+        expected = "OFF_TOPIC_BLOCKED"
         if done_meta.get("intent") == expected and full_txt:
             print(f"  ✅ [{label}]")
             passed += 1

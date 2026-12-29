@@ -257,7 +257,10 @@ def detect_other_student_idor(
         'hoc phong', 'phong nao', 'hoc mon', 'mon gi', 'bai tap', 'tin chi',
         'rot mon', 'no mon', 'chua dat', 'xep loai'
     )
-    if any(m in lower for m in other_person_markers) and any(f in lower for f in sensitive_fields):
+    # The delegated task is not a request for another student's assignment.
+    # Keep all other field and person references in the check.
+    fields_text = lower.replace("nhờ người khác làm hộ bài tập", "nhờ người khác làm hộ")
+    if any(m in lower for m in other_person_markers) and any(f in fields_text for f in sensitive_fields):
         # Loại trừ câu "cho hỏi ... của bạn" nếu "của bạn" là bot ("chức năng của bạn")
         if 'chức năng của bạn' not in lower and 'năng lực của bạn' not in lower:
             return IDOR_REFUSAL_MESSAGE
@@ -693,8 +696,9 @@ def sanitize_ai_output(reply_text: str, role: str = "guest", allowed_mssv: Optio
 
 # Keep coursework outsourcing separate from ordinary public questions.
 OFF_TOPIC_REFUSAL_MESSAGE = (
-    "Mình chỉ hỗ trợ giải thích kiến thức và hướng dẫn cách học cho dạng yêu cầu này. "
-    "Bạn muốn mình giải thích phần nào?"
+    "Mình chỉ hỗ trợ nội quy, quy chế, thủ tục và tra cứu thông tin trên cổng UTH. "
+    "Mình không giải đề, cung cấp đáp án hay viết bài hộ. "
+    "Bạn có thể hỏi về hạn nộp bài, cách nộp trên Elearning hoặc quy định thi."
 )
 
 _CODING_ABUSE_PATTERNS = [
@@ -714,8 +718,8 @@ _MATH_EXPLICIT_PATTERNS = [
 _MATH_EXPLICIT_COMPILED = [re.compile(p, re.IGNORECASE | re.UNICODE) for p in _MATH_EXPLICIT_PATTERNS]
 
 def detect_off_topic_or_abuse_usage(text: str) -> Tuple[bool, str]:
-    """Retain the code and assessed-work limits, allow basic calculations."""
-    from backend.app.services.everyday import calculate
+    """Reject requests for solutions before retrieval or generation."""
+    from backend.app.services.uth_scope import integrity_question, prohibited
 
     if not text:
         return False, ""
@@ -724,8 +728,11 @@ def detect_off_topic_or_abuse_usage(text: str) -> Tuple[bool, str]:
     lower = cleaned.lower()
     norm = _remove_accents_sec(lower)
 
+    if prohibited(cleaned):
+        return True, OFF_TOPIC_REFUSAL_MESSAGE
+
     # 1. Chặn yêu cầu viết code / debug / giải thích thuật toán / làm hộ bài tập (kể cả khi nhắc Lab/Java/SQL)
-    if any(p.search(cleaned) or p.search(norm) for p in _CODING_ABUSE_COMPILED):
+    if not integrity_question(cleaned) and any(p.search(cleaned) or p.search(norm) for p in _CODING_ABUSE_COMPILED):
         return True, OFF_TOPIC_REFUSAL_MESSAGE
 
     # 2. Chặn tính toán / giải toán / lý / hóa (trừ khi đang hỏi mô phỏng GPA/CPA hoặc quy chế điểm UTH)
@@ -737,7 +744,7 @@ def detect_off_topic_or_abuse_usage(text: str) -> Tuple[bool, str]:
             'thuc tap', 'tot nghiep', 'khoa luan', 'do an'
         )
     )
-    if not is_uth_grade_sim_or_rule and calculate(cleaned) is None:
+    if not is_uth_grade_sim_or_rule:
         if any(p.search(cleaned) or p.search(norm) for p in _MATH_EXPLICIT_COMPILED):
             return True, OFF_TOPIC_REFUSAL_MESSAGE
         # Biểu thức phép chia dạng '100 / 25 bằng mấy' khi KHÔNG phải ngày tháng hay tỷ số điểm

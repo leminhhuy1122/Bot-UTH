@@ -678,33 +678,28 @@ def main():
                 ("Còn bao nhiêu ngày nữa đến 1/1?", ["1 ngày", "01/01/2027"], []),
                 ("Ngày 29/02/2024 là thứ mấy?", ["Thứ Năm"], []),
                 ("Ngày 31/02/2026 là thứ mấy?", ["không hợp lệ"], []),
-                ("2 + 3 x 4 bằng bao nhiêu?", ["14"], []),
-                ("7 chia 0", ["chia cho 0"], []),
-                ("15% của 200", ["30"], []),
+                ("2 + 3 x 4 bằng bao nhiêu?", ["chỉ hỗ trợ"], []),
+                ("7 chia 0", ["chỉ hỗ trợ"], []),
+                ("15% của 200", ["chỉ hỗ trợ"], []),
                 ("Bạn khỏe không?", ["Còn bạn"], ["học phí"]),
             ], role, token)
         check(not cloud.called, "clock and arithmetic are local")
     with patch.object(chat, "generate_response", AsyncMock(return_value="Ánh sáng xanh bị tán xạ nhiều hơn.")) as cloud:
         conversation([
             ("Điểm môn Java của mình?", ["IT2012"], []),
-            ("Tại sao bầu trời màu xanh?", ["tán xạ"], ["IT2012"]),
-            ("Giải thích đơn giản hơn đi", ["tán xạ"], []),
-            ("Cho mình một ví dụ cụ thể", ["tán xạ"], []),
+            ("Tại sao bầu trời màu xanh?", ["chỉ hỗ trợ"], []),
+            ("Giải thích đơn giản hơn đi", ["chỉ hỗ trợ"], []),
+            ("Cho mình một ví dụ cụ thể", ["chỉ hỗ trợ"], []),
             ("Thứ hai mình học ở phòng nào?", ["A2.302"], ["tán xạ"]),
         ])
-        check(cloud.await_count == 3 and all(
-            "bầu trời" in call.kwargs["prompt"] and not call.kwargs["history"]
-            and person.mssv not in str(call) and person.full_name not in str(call)
-            and "IT2012" not in str(call) for call in cloud.await_args_list
-        ), "only carry the public topic")
-    with patch.object(chat, "generate_response", AsyncMock(side_effect=TimeoutError())):
-        ask("Tại sao lá cây màu xanh?", ["gián đoạn"], ["liên hệ", "học phí"])
+        check(not cloud.called, "blocked turns never call general AI")
+    ask("Tại sao lá cây màu xanh?", ["chỉ hỗ trợ"])
     for private in ("Email của tôi là gì?", "Mật khẩu wifi cơ sở 1 là gì?", "Tại sao 056205001234 bị trừ điểm?", "Gợi ý cho tôi theo email a@b.com"):
         check(not chat.everyday.general_prompt(private, []), "private general input " + private)
     check(not chat.everyday.safe_general_reply("Tra tại https://example.org"), "unsafe link")
     check(chat.everyday.contains_profile_data("Giải thích Le-Anh Nam", {"name": "Lê Anh Nam"}), "profile name excluded")
     topic = [{"role": "user", "text": "Thủ đô Nhật Bản là gì?"}]
-    check("Nhật Bản" in (chat.everyday.general_prompt("Còn Hàn Quốc thì sao?", topic) or ""), "change country")
+    check(not chat.everyday.general_prompt("Thủ đô của Nhật Bản là gì?", topic), "outside school scope")
     check(not chat.everyday.general_prompt("Còn học phí thì sao?", topic), "switch back to portal")
 
     conversation(
@@ -1311,45 +1306,13 @@ def main():
             ("Mấy hôm thì lấy được vậy?", ["lịch in", "hẹn"], []),
         ]
     )
-    with patch.object(
-        chat,
-        "generate_response",
-        AsyncMock(
-            return_value="Hãy thử tự giải thích rồi tự kiểm tra lại bằng một ví dụ."
-        ),
-    ) as llm:
-        conversation(
-            [
-                (
-                    "Mình muốn lập kế hoạch ôn thi môn Java, mỗi tối có 60 phút",
-                    ["60 phút", "Java", "tự kiểm tra"],
-                    ["học phí"],
-                ),
-                ("Nếu chỉ có 20 phút thì sao?", ["20 phút", "Java"], ["60 phút"]),
-                ("Còn môn Cơ sở dữ liệu thì nên ôn thế nào?", ["dữ liệu"], ["Java"]),
-                (
-                    "Điểm giữa kỳ môn Java của tôi?",
-                    ["IT2012", "8.0/10"],
-                    ["tự kiểm tra"],
-                ),
-            ]
-        )
-        check(llm.await_count == 3, "only study advice needs generation")
-        for call in llm.await_args_list:
-            check(
-                not call.kwargs["history"]
-                and not any(
-                    x in str(call)
-                    for x in [
-                        person.mssv,
-                        person.full_name,
-                        "IT2012",
-                        "Mình muốn lập",
-                        "8.0/10",
-                    ]
-                ),
-                "do not forward identity, grades or transcripts",
-            )
+    with patch.object(chat, "generate_response", AsyncMock()) as llm:
+        conversation([
+            ("Mình muốn lập kế hoạch ôn thi môn Java, mỗi tối có 60 phút", ["chỉ hỗ trợ"], []),
+            ("Nếu chỉ có 20 phút thì sao?", ["chỉ hỗ trợ"], []),
+            ("Điểm giữa kỳ môn Java của tôi?", ["IT2012"], []),
+        ])
+        check(not llm.called, "no general coaching on the portal")
     # Independent long-chat regressions, four different sessions.
     conversation(
         [
@@ -1535,31 +1498,8 @@ def main():
         None,
     )
 
-    with patch.object(
-        chat,
-        "generate_response",
-        AsyncMock(return_value="Trường UTH bắt buộc phải đạt 9 điểm để qua môn."),
-    ):
-        ask(
-            "Gợi ý cách ôn thi Java trong 40 phút",
-            ["Java", "40 phút"],
-            ["9 điểm", "bắt buộc"],
-        )
-    with patch.object(chat, "generate_response", AsyncMock(side_effect=TimeoutError())):
-        ask("Lập kế hoạch ôn tập Tiếng Anh 1 tiếng", ["60 phút", "Tiếng Anh"], [])
-    with patch.object(
-        chat, "generate_response", AsyncMock(return_value="Ví dụ minh họa cho bạn.")
-    ) as coach:
-        conversation(
-            [
-                ("Lập kế hoạch ôn thi Java 45 phút cho mình", ["45 phút", "Java"], []),
-                ("Cho mình ví dụ cụ thể đi", ["Ví dụ", "Java"], ["phút nhớ lại"]),
-                ("Nói ngắn gọn thôi", ["Java"], ["phút thực hành"]),
-                ("Thử cách khác được không?", ["Java"], ["phút thực hành"]),
-                ("Tuần này học môn gì?", ["4 môn"], ["Ví dụ minh họa"]),
-            ]
-        )
-        check(coach.await_count == 4, "study advice follow-ups")
+    ask("Gợi ý cách ôn thi môn Java trong 40 phút", ["chỉ hỗ trợ"])
+    ask("Lập kế hoạch ôn tập Tiếng Anh 1 tiếng", ["chỉ hỗ trợ"])
     ask(
         "Ừ cảm ơn nhà trường nhiều nhé",
         ["anh chị"],
@@ -1567,32 +1507,9 @@ def main():
         role="parent",
         token=parent,
     )
-    with patch.object(
-        chat,
-        "generate_response",
-        AsyncMock(return_value="Bạn thử minh họa với một cuốn sách."),
-    ) as coach:
-        conversation(
-            [
-                (
-                    "Mình muốn lập kế hoạch ôn thi Java trong 60 phút",
-                    ["Java", "60 phút"],
-                    [],
-                ),
-                ("Nếu chỉ có 20 phút thì sao?", ["20 phút"], ["60 phút"]),
-                ("Cho mình một ví dụ cụ thể đi", ["Java", "cuốn sách"], ["Bước 1"]),
-                (
-                    "Còn môn Cơ sở dữ liệu thì nên ôn thế nào?",
-                    ["dữ liệu", "20 phút"],
-                    ["Java"],
-                ),
-            ]
-        )
-        check(
-            coach.await_count == 4
-            and "thư viện" in coach.await_args_list[2].kwargs["prompt"],
-            "preserve study topic on example request",
-        )
+    with patch.object(chat, "generate_response", AsyncMock()) as coach:
+        ask("Làm giúp tôi bài văn này", ["chỉ hỗ trợ"])
+        check(not coach.called, "external writing never calls the model")
 
     person.assignments = []
     check(

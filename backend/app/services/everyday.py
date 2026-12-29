@@ -132,12 +132,9 @@ def local_answer(query, history, now):
     answer = calendar_answer(query, now, follow=follow, context=bool(schedule_context) and not follow)
     if answer:
         return "DATETIME", answer
-    result = calculate(query)
-    if result:
-        return "CALCULATION", result
     q = clean(query)
     if re.fullmatch(r"(?:ban|bot|em) (?:la ai|ten (?:la )?gi|la bot gi)", q):
-        return "GREETING", "Mình là UTH Assistant. Bạn có thể hỏi mình về trường, nhờ giải thích một khái niệm hoặc cùng tính nhanh một việc nhé."
+        return "GREETING", "Mình là UTH Assistant. Bạn có thể hỏi mình về trường, tra cứu học vụ hoặc tìm hiểu nội quy nhé."
     if re.search(r"\b(?:thoi tiet|co mua khong|nhiet do hom nay|du bao mua)\b", q):
         return "LIVE_DATA", "Mình chưa xem được thời tiết trực tiếp. Bạn kiểm tra dự báo theo giờ cho khu vực của mình nhé."
     if re.search(r"\b(?:gia vang|ty gia|gia bitcoin|gia co phieu|ket qua bong da)\b", q):

@@ -903,7 +903,7 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
                     ? `Trợ lý phụ huynh • SV ${student?.name || 'Con em'}` 
                     : isGuest 
                     ? 'Tư vấn tuyển sinh & dịch vụ' 
-                    : 'Trợ lý học tập & sinh viên UTH'}
+                    : 'Học vụ, nội quy & dịch vụ UTH'}
                 </p>
               </div>
             </div>
@@ -1159,7 +1159,7 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
                       value={inputMessage}
                       onChange={(e) => setInputMessage(e.target.value)}
                       aria-label="Câu hỏi cho UTH Assistant"
-                      placeholder="Bạn muốn hỏi gì?"
+                      placeholder="Hỏi về quy chế, học vụ UTH…"
                       className="w-full bg-transparent text-[16px] sm:text-[13.5px] text-slate-800 placeholder-slate-400 focus:outline-none"
                     />
                   </div>

@@ -95,7 +95,7 @@ def social(q):
     ) and re.search(r"\b(bot|ban|tro ly)\b", q):
         return Answer(
             "GREETING",
-            "Mình là UTH Assistant. Bạn có thể hỏi về tuyển sinh, học phí, quy chế và các cơ sở UTH, hoặc nhờ mình giải thích kiến thức, xem ngày giờ và tính nhanh. Khi đăng nhập, bạn còn tra được điểm, lịch học và bài tập của mình.",
+            "Mình là UTH Assistant. Bạn có thể hỏi về tuyển sinh, học phí, quy chế và các cơ sở UTH. Khi đăng nhập, bạn còn tra được điểm, lịch học và bài tập của mình.",
         )
     if re.fullmatch(
         r"(?:(?:ok|oke|cam on|thank you|thanks|thank|thank you so much|da|vang|chao|xin chao|nhe|nha|ban|ad|bot|rat|nhieu|a|minh|roi|hieu|duoc|da ro|lam|nhiu|em|tui|toi|qua|nha bot) *)+",
@@ -1988,7 +1988,7 @@ def _introduction(q, previous, role, student):
     q = re.sub(r"^(?:(?:xin chao|chao|hello|ban oi|bot oi|bot|ad|hay|ban hay|ban co the|thu|cho hoi) )+", "", q)
     q = re.sub(r"(?: (?:di|nhe|nha|a|voi|duoc khong|duoc ko|xem|nao|vay|nhi|thu|coi|giup minh))+$", "", q)
     if re.fullmatch(r"(?:tu )?gioi thieu(?: doi chut| so qua)?(?: ve)?(?: ban than)?(?: ban| bot| tro ly| chinh ban)?|ban la ai", q):
-        return Answer("GREETING", "Mình là **UTH Assistant**. Mình giúp bạn tra cứu thông tin UTH, giải thích kiến thức và lên kế hoạch học tập.")
+        return Answer("GREETING", "Mình là **UTH Assistant**. Mình giúp bạn tra cứu thông tin UTH, giải thích quy chế và lên kế hoạch đăng ký môn.")
 
     list_fields = "ho so" in q and "thong tin gi" in q
     q = re.sub(r" (?:trong he thong|(?:hien )?co (?:nhung )?thong tin gi)$", "", q)
