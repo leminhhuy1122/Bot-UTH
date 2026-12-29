@@ -157,6 +157,11 @@ def main():
         assert llm.await_count == 2 and "Smith" not in str(llm.await_args)
         llm.side_effect = ["Câu trả lời bị cắt", "Xác suất khoảng 80%."]
         assert "80%" in ask("Xác suất của biến cố này tính ra sao?", True)[0]
+        history.clear()
+        llm.reset_mock()
+        llm.side_effect = ["Xem tại https://example.org", "REST thường trả biểu diễn tài nguyên, GraphQL cho phép chọn trường."]
+        text, meta = ask("Hỏi kiến thức lập trình chút: REST API và GraphQL khác nhau ở điểm cốt lõi nào?", True, True)
+        assert "chọn trường" in text and llm.await_count == 2 and "example.org" not in str(llm.await_args)
         llm.side_effect = None
         from backend.app.services.conversation_help import writing_prompt
         assert not agent.safe_input(writing_prompt("Sửa câu email này: test@example.org"), None)

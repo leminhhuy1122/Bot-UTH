@@ -175,6 +175,27 @@ for msg, expected in [
 ]:
     answer = asyncio.run(respond(msg, past, "student", profiles[0]))
     assert answer and expected in answer[0].text, (msg, answer)
+from unittest.mock import patch
+
+from backend.app.services.academic_dialogue import StudyGoal
+
+with patch(
+    "backend.app.services.academic_dialogue.interpret",
+    return_value=StudyGoal(tool="forecast"),
+):
+    reply = asyncio.run(
+        respond(
+            "gợi ý cho tôi những môn cần đăng ký cho học kỳ sau",
+            [],
+            "student",
+            profiles[0],
+        )
+    )
+    assert reply[0].intent == "COURSE_PLAN" and "chỗ" in reply[0].text
+reply = asyncio.run(
+    respond("chương trình khung của tôi có những môn này", [], "student", profiles[0])
+)
+assert "HK1" in reply[0].text and "HK8" in reply[0].text
 with TestClient(app) as client:
     base = "/api/v1/student/academic"
     assert client.get(base).status_code == 401

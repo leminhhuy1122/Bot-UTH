@@ -293,7 +293,11 @@ def frame_text(data, q, refs):
         )
         return f"**{term['name']} theo khung {data['major']}** · {term['totalCredits']} TC\n{names}\nĐây là lộ trình chuẩn. Nếu bạn muốn xem môn thực tế đã học, cho mình biết năm học nhé."
     matched = [c for c in rows if norm(c["name"]) in q or norm(c["code"]) in q]
-    if not matched and ("mon nay" in q or "mon do" in q or "mon tren" in q):
+    if (
+        not matched
+        and not ("chuong trinh khung" in q and "nhung mon nay" in q)
+        and ("mon nay" in q or "mon do" in q or "mon tren" in q)
+    ):
         matched = [c for c in rows if c["code"] in refs]
         if not matched:
             return (
@@ -471,6 +475,13 @@ async def respond(query, history, role, student, kind="", catalog=None):
             )
             and not (last and re.search(FOLLOW, q))
             and goal.tool != "other"
+            and not (
+                local == "plan"
+                and goal.tool == "forecast"
+                and re.search(
+                    "goi y|tu van|nen|can dang ky|xep|ngan sach|trieu|chon mon|tranh", q
+                )
+            )
         ):
             local = goal.tool
     mode = local or kind
@@ -545,6 +556,7 @@ async def respond(query, history, role, student, kind="", catalog=None):
             if (
                 re.search("du kien hoc mon|du kien.*mon nao|se hoc mon", q)
                 and not recent
+                and not re.search("goi y|tu van|xep lich|ngan sach|trieu", q)
                 and student.get("upcomingCourses")
             ):
                 text = (

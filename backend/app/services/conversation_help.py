@@ -513,11 +513,11 @@ async def explain(query, history, role, student, safe_input):
     try:
         async with asyncio.timeout(17):
             # Retry from the vetted question only. Never forward a rejected answer.
-            for attempt in range(2 if exercise else 1):
+            for attempt in range(2):
                 if attempt:
                     instruction += (
                         " Trả lời lại ngắn gọn, trọn câu, chỉ dùng tên và dữ kiện đã có trong đề. "
-                        "Kiểm tra thứ tự các ngày, số lượng, đơn vị. Dùng phần trăm làm tròn thay cho dãy số dài."
+                        "Không đưa ví dụ chứa liên kết, mã xác thực, tài khoản hoặc khối mã. Kiểm tra lại đơn vị nếu có."
                     )
                 result = await ai.generate_response(prompt, system_instruction=instruction,
                     max_tokens=750, use_cache=False, temperature=0 if attempt else 0.25, role=role)
