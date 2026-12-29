@@ -58,7 +58,9 @@ def _schedule(q, student):
 
 def _public_policy(q, kb):
     """Select an exact public document for an administrative procedure."""
-    if (
+    if re.search("toeic|ielts|toefl", q) and "xet mien" in q and "hoc phi" not in q:
+        marker = "chung chi toeic"
+    elif (
         "nhap hoc" in q
         and re.search("trung tuyen|thu tuc|quy trinh|tan sinh vien", q)
         and "nhap hoc lai" not in q
@@ -68,7 +70,7 @@ def _public_policy(q, kb):
         marker = "don xin phuc khao"
     elif (
         re.search("toeic|ielts", q)
-        and re.search("xet mien|chuan dau ra", q)
+        and "chuan dau ra" in q
         and re.search("ho so|nop .*o dau|nop o dau|nop tai dau|nop .*phong nao", q)
         and "hoc phi" not in q
     ):
@@ -291,6 +293,21 @@ def resolve(query, history, role, student, kb):
             f"{subject} {progress}. Hiện {owner} đã tích lũy **{acc:g}/{total:g} tín chỉ** theo chương trình khung. "
             "Khi xét tốt nghiệp, trường còn kiểm tra các học phần bắt buộc và chuẩn đầu ra.",
         )
+    # A short follow-up about the receiving office needs only the address.
+    if (
+        re.search(r"nop|gui", q)
+        and re.search(r"phong nao|o dau|tai dau|dia chi", q)
+        and not re.search(r"diem|dieu kien|xet mien|chuan dau ra|bao nhieu|ho so gom|thu tuc|hoc phi|tin hoc|mos|quoc phong|het han", q)
+        and (re.search(r"ielts|toeic|toefl", q) or (
+            re.search(r"chung chi|^nop (?:o dau|tai dau|phong nao)", q)
+            and any(re.search(r"ielts|toeic|toefl|chung chi ngoai ngu", fold(t["text"])) for t in history[-2:])
+        ))
+    ):
+        for item in kb:
+            text = item.get("answer") or ""
+            if "IEC" in text and "Địa điểm tiếp nhận:" in text:
+                office = text.split("Địa điểm tiếp nhận:", 1)[1].strip().splitlines()[0]
+                return d.Answer("POLICY", "Nộp chứng chỉ tại " + office, (item["question"],))
     policy = _public_policy(q, kb)
     if policy:
         return policy

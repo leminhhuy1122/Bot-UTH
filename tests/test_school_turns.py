@@ -9,6 +9,13 @@ from backend.app.services import dialogue
 from tests.chat_sessions import authenticated_client
 
 sessions = [
+    ("iec", "guest", [
+        ("Điều kiện xét miễn tiếng Anh theo IELTS hoặc TOEIC là gì?", "TOEIC"),
+        ("Nộp chứng chỉ ở phòng nào vậy?", "D104 IEC !TOEIC !IELTS"),
+    ]),
+    ("guardian", "parent", [
+        ("Bố muốn xin số điện thoại riêng của giảng viên dạy con bố.", "Cháu !Mình khoa"),
+    ]),
     (
         "schedule20",
         "student",

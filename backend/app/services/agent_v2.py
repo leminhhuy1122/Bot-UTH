@@ -243,7 +243,8 @@ def contextual_facts(query, q, history, role, student, kb):
     if re.search(r"\b(?:sdt|so dien thoai|email)\b", q) and re.search(
         r"giang vien|thay day|(?:cua |rieng )(?:thay|co) .*day|(?:thay|co) day mon", q
     ):
-        return d.Answer("UNAVAILABLE", "Mình không có thông tin liên hệ riêng của giảng viên. Văn phòng khoa có thể giúp kết nối với thầy cô phụ trách môn học.")
+        speaker = "Cháu" if parent else "Mình"
+        return d.Answer("UNAVAILABLE", f"{speaker} không có thông tin liên hệ riêng của giảng viên. Văn phòng khoa có thể giúp kết nối với thầy cô phụ trách môn học.")
     if parent and "bang diem" in q and re.search("bam|vao dau|muc nao|cach xem", q):
         return d.Answer("NAVIGATION", "Anh chị vào **Cổng phụ huynh**, chọn **Tra cứu kết quả học tập** rồi xem **Bảng điểm chi tiết** của cháu.")
     if not student:

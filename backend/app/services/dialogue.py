@@ -34,10 +34,12 @@ def parent_address(text, query, history):
     turns = [query] + [t["text"] for t in reversed(history) if t["role"]=="user"]
     title = "anh chị"
     for turn in turns:
-        m = re.search(r"\b(bác|cô|chú|anh|chị) (?:là phụ huynh|muốn|hỏi|nhờ|hiểu|cảm ơn|có|đã|xin|gom|tính|chuyển khoản|mới|sửa|đang)\b",turn.lower())
+        m = re.search(r"\b(bác|cô|chú|anh|chị|bố|mẹ) (?:là phụ huynh|muốn|hỏi|nhờ|hiểu|cảm ơn|có|đã|xin|gom|tính|chuyển khoản|mới|sửa|đang)\b",turn.lower())
         if m:
             title = m[1]
             break
+    if title in ("bố", "mẹ", "bác", "cô", "chú"):
+        text = re.sub(r"^Mình (?=(?:chưa|không) có thông tin liên hệ)", "Cháu ", text)
     def repl(match):
         return title.capitalize() if match[0][0].isupper() else title
     return re.sub(r"\b(?:[Aa]nh[ /]chị|[Bb]ạn(?= (?:cũng có thể|có thể|nên|còn|dư|thiếu|đủ|vừa đủ|muốn|mở|vào|thử|giữ|hỏi|kiểm tra|hãy|vui lòng|liên hệ|đăng nhập|cần|gửi|cho mình)))\b",repl,text)
