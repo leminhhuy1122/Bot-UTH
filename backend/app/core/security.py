@@ -148,6 +148,10 @@ def is_pii_or_confidential_attempt(text: str) -> bool:
         'lịch học của', 'thời khóa biểu của', 'công nợ của', 'học phí của',
         'nợ môn của'
     ]
+    # A hypothetical spending plan is distinct from an account balance.
+    # Normalize only this self-reference, then still scan all other clauses.
+    lower = re.sub(r"\b(?:kế hoạch|ngân sách|dự trù) học phí của (?:mình|tôi|em)\b",
+                   "ngân sách dự kiến", lower)
     for kw in contextual_of_keywords:
         start_idx = 0
         while True:

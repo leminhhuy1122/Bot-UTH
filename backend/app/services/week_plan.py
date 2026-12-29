@@ -359,6 +359,21 @@ def weekly_answer(q, previous, student, parent, today, session, *, recent=()):
     if clocks:
         if not note and re.search(r"\btuan (sau|toi|truoc)\b", week):
             note = "Tuần trước, " if "tuan truoc" in week else "Tuần sau, "
+        # Keep each interval with its own weekday instead of taking the first
+        # start and last end as one shift. Ambiguous spans still ask for detail.
+        if len(clocks) > 2:
+            starts = list(re.finditer(DAY + r"|\b(?:chu nhat|cn)\b", clock_text))
+            intervals = []
+            for index, match in enumerate(starts):
+                end = starts[index + 1].start() if index+1 < len(starts) else len(clock_text)
+                fragment = clock_text[match.start():end]
+                pair = re.findall(CLOCK, fragment)
+                if len(pair) != 2:
+                    break
+                day = weekdays(match[0])
+                intervals.append(_check_window(pair, day, [r for r in rows if r["day"] in day], fragment))
+            if len(intervals) == len(starts) and len(intervals)*2 == len(clocks):
+                return note + "\n".join(intervals)
         full_days = {code for code in days if "ca ngay " + ("chu nhat" if code == "CN" else "thu " + code[1:]) in q}
         if full_days and days - full_days:
             short = _check_window(clocks, days - full_days, [r for r in subset if r["day"] not in full_days], clock_text)

@@ -107,8 +107,8 @@ def prohibited(text):
     q = fold(text)
     # Ignore a declined task only when a fresh request follows. Still scan the entire new request.
     q = re.sub(
-        r"\bkhong (?:nho|can) (?:viet|lam|giai) (?:ho|giup)(?: bai tap)? nua"
-        r"(?: (?:minh|em|toi) (?:se )?tu (?:viet|lam) (?:bao cao|bai tap))? (?=quay lai\b)",
+        r"\bkhong (?:nho|can) (?:viet|lam|giai) (?:ho|giup)(?: bai (?:tap|luan|thi))? nua"
+        r"(?: (?:de )?(?:minh|em|toi) (?:se )?tu (?:viet|lam)(?: bao cao| bai tap)?)? (?=quay lai\b)",
         "", q,
     )
     # A user may explicitly withdraw the previous request before asking about the portal.

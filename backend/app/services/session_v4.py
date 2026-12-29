@@ -302,8 +302,10 @@ def fees(s, rate):
 
 
 def schedule(data, s):
+    # A requested programme is an explicit scenario, not a profile change.
+    price = s.rate or data["price"]
     choices = ac.recommend(
-        data,
+        {**data, "price": price},
         limit=s.budget,
         target=s.credits or 15,
         avoid=s.days,
@@ -321,13 +323,11 @@ def schedule(data, s):
     if s.credits and tc < s.credits:
         notes.append(f"Phương án này ít hơn mục tiêu {s.credits} TC.")
     if s.budget is not None:
-        notes.append(
-            f"Còn {s.budget - tc * data['price']:,} đ trước các khoản phí khác."
-        )
+        notes.append(f"Còn {s.budget - tc * price:,} đ trước các khoản phí khác.")
     return "\n".join(
         [
             f"Lịch dự kiến {data['upcoming']} · UTH Demo",
-            ac.describe(rows, data["price"]),
+            ac.describe(rows, price),
             *notes,
             "Chưa đăng ký hay giữ chỗ.",
         ]
@@ -347,10 +347,61 @@ async def respond(query, history, role, student, token):
             "UTH V4" + (" / " + model if model else ""),
         ), memory
 
+    if (
+        token
+        and re.search(
+            r"\b(?:xoa|huy|hay quen|hay bo) (?:het |toan bo )?(?:ke hoach|rang buoc|bo nho) (?:cu|da luu|trong phien|dang ky|nay)",
+            q,
+        )
+        and not re.search(r"khong (?:xoa|huy|hay quen|hay bo)", q)
+    ):
+        data = ac.snapshot(student) if student else None
+        clean = Session(term=data["upcoming"] if data else "")
+        return reply(
+            "PLAN_RESET",
+            "Mình đã bỏ kế hoạch đã ghi nhớ. Các tin nhắn cũ vẫn còn trong cửa sổ trò chuyện.",
+            memory=clean.encode(role, student),
+        )
     if re.match(r"^(?:ok )?cam on\b", q) and re.search(
         r"\b(?:chao ban|tam biet|hen gap lai)$", q
     ):
         return reply("GREETING", "Rất vui được hỗ trợ. Chúc bạn học tốt nhé!")
+    if (
+        re.search("hoc ky doanh nghiep|hkdn", q)
+        and re.search("may thang|bao nhieu thang|bao lau", q)
+        and not re.search("so sanh|tot nghiep|hoc phi|nop don", q)
+    ):
+        return reply(
+            "POLICY",
+            "Theo dữ liệu UTH Demo, học kỳ doanh nghiệp thường kéo dài **3 đến 6 tháng**, tương ứng 12 tín chỉ. Thời gian cụ thể tùy kế hoạch từng ngành và doanh nghiệp.",
+        )
+    if (
+        "bao luu" in q
+        and re.search("om dai|dau om|om dau|benh|suc khoe", q)
+        and not re.search("chuyen nganh|hoc phi|bai tap|elearning|chua nop", q)
+    ):
+        return reply(
+            "REGISTRATION",
+            "Nếu cần điều trị dài ngày, bạn có thể xin nghỉ học tạm thời và bảo lưu các môn đã đạt. Nộp đơn kèm bảng điểm và hồ sơ bệnh án cho Phòng Đào tạo. Chỉ nghỉ sau khi có quyết định chấp thuận.",
+            "service",
+        )
+    if (
+        "mat khau" in q
+        and re.search("cap lai|quen|lay lai|khoi phuc", q)
+        and not re.search("mat khau cua|mau|mac dinh", q)
+    ):
+        return reply(
+            "ACCOUNT",
+            "Chọn **Quên mật khẩu?** ở trang đăng nhập cổng sinh viên. Nếu không khôi phục được, liên hệ Ban Quản trị mạng hoặc gửi yêu cầu tại https://support.ut.edu.vn. Đừng gửi mật khẩu hay mã xác thực vào chat.",
+        )
+    if "cong ho tro truc tuyen" in q and not re.search(
+        "giay|don|dang ky|hoc phi|so dien thoai|phong", q
+    ):
+        return reply(
+            "SERVICE",
+            "Có. Bạn vào https://support.ut.edu.vn, chọn loại yêu cầu, nhập nội dung và gửi phiếu. Giữ mã tiếp nhận để theo dõi kết quả.",
+            "service",
+        )
     if q in ("mon tien quyet la gi", "hoc phan tien quyet la gi"):
         return reply(
             "CURRICULUM",
@@ -442,6 +493,7 @@ async def respond(query, history, role, student, token):
         q,
     ):
         return None
+    # An amount mentioned in an actual payment or policy must never rewrite a plan.
     data = ac.snapshot(student) if student else None
     offers = data["offers"] if data else []
     session = restore(token, role, student, history, data)
@@ -471,8 +523,15 @@ async def respond(query, history, role, student, token):
         or has
         and (FEES.search(q) or tc or "he do" in q or "ngan sach" in q)
     )
+    duration = bool(
+        data
+        and has
+        and session.current.credits
+        and re.search("may ky|bao nhieu ky", q)
+        and re.search("vua chot|da chot|ke hoach|ngan sach", q)
+    )
     follow = has and re.search(
-        "rang buoc|tranh |ngan sach|uu tien|doi y|doi sang|thay doi|chot lai|ke hoach|giam xuong|tang len|tinh lai|nhu cu|luc dau|da chot|nhac lai|vua noi|da thong nhat|ap dung|ban thu|xep lich",
+        "vua chot|rang buoc|tranh |ngan sach|uu tien|doi y|doi sang|thay doi|chot lai|ke hoach|giam xuong|tang len|tinh lai|nhu cu|luc dau|da chot|nhac lai|vua noi|da thong nhat|ap dung|ban thu|xep lich",
         q,
     )
     if not (
@@ -485,9 +544,10 @@ async def respond(query, history, role, student, token):
         and re.search("rang buoc|ngan sach", q)
     ):
         return None
-    if not (formal or compare) and re.search(
-        "hoc lai|cong no|no hoc phi|da dong|gia han|hoc bong|tien quyet|so dien thoai|canh bao|bi rot|duoi han|diem f|tot nghiep|moi ky.*may ky|may ky nua|bao luu|rut hoc phan|phuc khao|tich luy|bhyt|bao hiem|ca hai he|so voi he",
-        q,
+    policy_query = re.sub(r"(do an|thuc tap|khoa luan) tot nghiep", r"\1", q)
+    if not (formal or compare or duration) and re.search(
+        "mien giam|mien .*hoc phi|mien hoc phi|ielts|toeic|quy dinh|hoc lai|cong no|no hoc phi|da dong|gia han|hoc bong|tien quyet|so dien thoai|canh bao|bi rot|duoi han|diem f|tot nghiep|moi ky.*may ky|may ky nua|bao luu|rut hoc phan|phuc khao|tich luy|bhyt|bao hiem|ca hai he|so voi he",
+        policy_query,
     ):
         return None
     if role == "guest" and (
@@ -497,6 +557,19 @@ async def respond(query, history, role, student, token):
         return None
     decision = await analyze(query, role, student, session, offers)
     model = ai.last_model.get() if decision else ""
+    if duration:
+        import math
+
+        s = session.current
+        left = max(0, data["summary"]["totalRequiredCredits"] - data["accumulated"])
+        n = math.ceil(left / s.credits)
+        text = f"Còn {left:g} TC. Nếu đạt {s.credits} TC mỗi kỳ thì cần ít nhất {n} kỳ"
+        if n:
+            text += f", kỳ cuối cần {left - (n - 1) * s.credits:g} TC"
+        text += ". Còn phụ thuộc lịch mở lớp và môn tiên quyết.\n" + fees(
+            s, s.rate or data["price"]
+        )
+        return reply("CREDITS", text, "course-registration", model)
     if formal:
         return reply(
             "UPCOMING",
@@ -516,7 +589,7 @@ async def respond(query, history, role, student, token):
         "ban dau|truoc khi doi|luc moi bat dau|cu nhat", q
     ) and not re.search("moi nhat|da sua|sau khi", q)
     apply = re.search(
-        "them (?:mot|1) tin chi|ap dung|xep lich|goi y lich|lap lich|tinh hoc phi|du tru|tinh lai|vao muc nao|xep lai|goi y.*dang ky",
+        "them (?:mot|1) tin chi|con du bao nhieu|con thieu bao nhieu|ap dung|xep lich|goi y lich|lap lich|tinh hoc phi|du tru|tinh lai|vao muc nao|xep lai|goi y.*dang ky",
         q,
     )
     if (
@@ -525,7 +598,10 @@ async def respond(query, history, role, student, token):
         and amount(query) is None
         and (recall or original or tool in ("initial", "recall") and not DAYS.search(q))
     ):
-        old = original or tool == "initial" and "moi nhat" not in q
+        old = original or (
+            tool == "initial"
+            and not re.search("moi nhat|da sua|sau khi|hien tai|ban lai|chot", q)
+        )
         state = session.initial if old else session.current
         if not state or not summary(state, offers):
             return reply(
@@ -535,7 +611,7 @@ async def respond(query, history, role, student, token):
             )
         return reply(
             "PLAN_RECALL",
-            ("Ban đầu bạn chọn " if old else "Kế hoạch mới nhất của bạn là ")
+            ("Lựa chọn ban đầu là " if old else "Kế hoạch mới nhất là ")
             + summary(state, offers)
             + ".",
             model=model,
@@ -555,24 +631,42 @@ async def respond(query, history, role, student, token):
     s = update(session.current, query, offers, decision)
     if not summary(s, offers):
         return None
+    hypothetical = (
+        has
+        and re.search(
+            r"\b(?:gia su|thu tinh|tinh thu|neu nhu|neu ky|neu tang|neu giam|thu tang|thu giam|tam tinh)\b",
+            q,
+        )
+        and not re.search("chot lai|doi y|doi sang|thay doi|nho giup|luu lai", q)
+    )
+    previous_token = session.encode(role, student) if hypothetical else None
     session.current = s
     session.initial = session.initial or s.model_copy(deep=True)
     session.topic = "fees" if budget else "plan"
-    capsule = session.encode(role, student)
+    capsule = previous_token or session.encode(role, student)
     lead = {
         "budget": "Theo ngân sách bạn đưa ra",
         "schedule": "Mình sẽ xếp lịch theo các điều kiện này",
         "course": "Mình đã đối chiếu môn ưu tiên",
     }
     heading = lead.get(decision.focus if decision else "", "Kế hoạch hiện tại")
+    if role == "parent":
+        heading = "Kế hoạch của gia đình"
+    if hypothetical:
+        heading = "Tạm tính, vẫn giữ kế hoạch đã chốt"
     head = heading + ": " + summary(s, offers) + ".\n\n"
+    if data and s.rate and s.rate != data["price"]:
+        head += f"Đây là giả định theo đơn giá {s.rate:,} đ/TC. Hệ trong hồ sơ có đơn giá {data['price']:,} đ/TC.\n"
     if (
         budget
         or (FEES.search(q) or tool == "fees" or "vao muc" in q)
         and not re.search(
             "goi y|xep lich|lap lich|lich dang ky|ap dung.*lich|doi y.*rang buoc", q
         )
-        and (has or not DAYS.search(q))
+        and not (
+            DAYS.search(q)
+            and re.search("tranh (?:hoc )?thu [2-7]|doi tu tranh|uu tien", q)
+        )
     ):
         line = fees(s, s.rate or (data and data["price"]))
         if re.search("vao muc|tren cong|o dau|bam vao", q):

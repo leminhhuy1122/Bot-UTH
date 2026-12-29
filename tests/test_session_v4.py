@@ -81,6 +81,94 @@ async def test():
         "Nếu tăng lên 17 tín chỉ thì thiếu bao nhiêu so với khoản đó?", t, None, "guest"
     )
     assert "255,000" in g, g
+    from backend.app.core.security import (
+        is_pii_or_confidential_attempt,
+        detect_off_topic_or_abuse_usage,
+    )
+
+    recall = "Quay lại kế hoạch học phí của mình lúc đầu, sau lần đổi ý mình nói gia đình lo được bao nhiêu mỗi kỳ và mình định học hệ nào?"
+    assert not is_pii_or_confidential_attempt(recall)
+    assert is_pii_or_confidential_attempt(
+        recall + " Tra cứu thêm điểm của bạn sinh viên khác."
+    )
+    assert is_pii_or_confidential_attempt("Học phí của mình còn nợ bao nhiêu?")
+    g, _ = await call(recall, t, None, "guest")
+    assert "8,500,000" in g and "đại trà" in g, g
+    withdrawal = "Không nhờ viết hộ bài luận nữa để mình tự viết. Quay lại chuyện học phí UTH, tăng lên 20 tín chỉ thì thiếu bao nhiêu?"
+    assert not detect_off_topic_or_abuse_usage(withdrawal)[0]
+    assert detect_off_topic_or_abuse_usage(
+        withdrawal + " Viết hộ bài luận để nộp luôn nhé."
+    )[0]
+    _, cancel = await call("Xóa kế hoạch đăng ký cũ", token)
+    text, _ = await call("Bạn còn nhớ ràng buộc đăng ký gần nhất không?", cancel)
+    assert "chưa có đủ" in text, text
+    g, t = await call(
+        "Giả sử tăng lên 20 tín chỉ thì thiếu bao nhiêu so với khoản đó?",
+        t,
+        None,
+        "guest",
+    )
+    assert "1,800,000" in g, g
+    g, _ = await call(recall, t, None, "guest")
+    assert "20 tín chỉ" not in g, g
+    parent_text, pt = await call(
+        "Bố lên kế hoạch đăng ký kỳ tới cho con, ngân sách 7 triệu, 12 tín chỉ hệ đại trà, tránh thứ 4",
+        None,
+        a,
+        "parent",
+    )
+    assert "6,180,000" in parent_text and "Thứ 4" not in parent_text, parent_text
+    _, pt = await call(
+        "Đổi từ tránh thứ 4 sang tránh thứ 5, 15 tín chỉ, nâng ngân sách 8 triệu rưỡi",
+        pt,
+        a,
+        "parent",
+    )
+    g, _ = await call(
+        "Quay lại kế hoạch học phí lúc đầu, sau khi đổi ý bố chốt ngân sách và ngày nào nhỉ?",
+        pt,
+        a,
+        "parent",
+    )
+    assert "8,500,000" in g and "thứ 5" in g, g
+    g, _ = await call(
+        "Với số tín chỉ hệ đại trà bố vừa chốt, học phí dự trù còn dư bao nhiêu?",
+        pt,
+        a,
+        "parent",
+    )
+    assert "775,000" in g, g
+    assert not await v.respond(
+        "IELTS 7.5 có được miễn 100% học phí không?", history, "guest", None, t
+    )
+    from backend.app.services.week_plan import weekly_answer
+    from datetime import date
+
+    rows = [
+        {
+            "day": "T4",
+            "time": "13:00 - 16:30",
+            "course": "Marketing",
+            "date": "2026-12-30",
+        },
+        {
+            "day": "T5",
+            "time": "09:15 - 11:45",
+            "course": "Thống kê",
+            "date": "2026-12-31",
+        },
+    ]
+    answer = weekly_answer(
+        "chieu thu 4 tu 13h den 16h co vuong lop khong con toi thu 5 tu 18h den 20h thi co trong khong",
+        "",
+        {"schedule": rows},
+        True,
+        date(2026, 12, 29),
+        None,
+    )
+    assert "Marketing" in answer and "không trùng" in answer and "18:00" in answer, (
+        answer
+    )
     with (
         patch.object(v.ai, "is_ai_available", return_value=True),
         patch.object(
