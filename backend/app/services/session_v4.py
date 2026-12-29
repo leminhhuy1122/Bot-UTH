@@ -179,6 +179,9 @@ def update(prior, text, offers, analysis=None):
             r"(?:doi|chuyen|thay).{0,70}?\bsang (?:tranh |ban |nghi )?(?=(?:thu |t[2-7]))",
             q,
         )
+        changes = list(re.finditer(r"\bsang (?:tranh|ban|nghi) (?:hoc )?(?=thu [2-7]|t[2-7])", q))
+        if changes:
+            switch = changes[-1]
         fragment = q[switch.end() :] if switch else q
         options = ac.prefs([fragment])
         days = set(new.days)
@@ -402,6 +405,10 @@ async def respond(query, history, role, student, token):
             "Có. Bạn vào https://support.ut.edu.vn, chọn loại yêu cầu, nhập nội dung và gửi phiếu. Giữ mã tiếp nhận để theo dõi kết quả.",
             "service",
         )
+    if re.search(r"ky tuc xa|\bktx\b", q):
+        return None
+    if "mien" in q and "hoc phi" in q and "diem ren luyen" in q and re.search("tin don|nghe|dung khong", q):
+        return reply("UNAVAILABLE", "Mình chưa có căn cứ xác nhận miễn học phí theo điểm rèn luyện. Hãy kiểm tra thông báo miễn giảm của trường hoặc liên hệ Phòng Công tác sinh viên.")
     if q in ("mon tien quyet la gi", "hoc phan tien quyet la gi"):
         return reply(
             "CURRICULUM",
@@ -545,7 +552,8 @@ async def respond(query, history, role, student, token):
     ):
         return None
     policy_query = re.sub(r"(do an|thuc tap|khoa luan) tot nghiep", r"\1", q)
-    if not (formal or compare or duration) and re.search(
+    projection = data and has and "cpa" in q and "gpa" in q and re.search("vua chot|da chot", q)
+    if not (formal or compare or duration or projection) and re.search(
         "mien giam|mien .*hoc phi|mien hoc phi|ielts|toeic|quy dinh|hoc lai|cong no|no hoc phi|da dong|gia han|hoc bong|tien quyet|so dien thoai|canh bao|bi rot|duoi han|diem f|tot nghiep|moi ky.*may ky|may ky nua|bao luu|rut hoc phan|phuc khao|tich luy|bhyt|bao hiem|ca hai he|so voi he",
         policy_query,
     ):
@@ -555,6 +563,12 @@ async def respond(query, history, role, student, token):
         or ("dai tra" in q and "chat luong cao" in q)
     ):
         return None
+    if projection and session.current.credits and not tc:
+        from .conversation_help import study_strategy
+        scenario = f"{query} ({session.current.credits} tín chỉ mới)"
+        estimate = study_strategy(scenario, student)
+        if estimate:
+            return reply(estimate.intent, estimate.text, "grades")
     decision = await analyze(query, role, student, session, offers)
     model = ai.last_model.get() if decision else ""
     if duration:
@@ -563,14 +577,14 @@ async def respond(query, history, role, student, token):
         s = session.current
         left = max(0, data["summary"]["totalRequiredCredits"] - data["accumulated"])
         n = math.ceil(left / s.credits)
-        text = f"Còn {left:g} TC. Nếu đạt {s.credits} TC mỗi kỳ thì cần ít nhất {n} kỳ"
+        text = f"Đã tích lũy {data['accumulated']:g}/{data['summary']['totalRequiredCredits']:g} TC. Còn {left:g} TC. Nếu đạt {s.credits} TC mỗi kỳ thì cần ít nhất {n} kỳ"
         if n:
             text += f", kỳ cuối cần {left - (n - 1) * s.credits:g} TC"
         text += ". Còn phụ thuộc lịch mở lớp và môn tiên quyết.\n" + fees(
             s, s.rate or data["price"]
         )
         return reply("CREDITS", text, "course-registration", model)
-    if formal:
+    if formal and not compare:
         return reply(
             "UPCOMING",
             "Chưa có xác nhận đăng ký chính thức trong dữ liệu mình tra được. "
@@ -583,6 +597,10 @@ async def respond(query, history, role, student, token):
         for key, label in [("debtAmount", "Còn nợ"), ("paidAmount", "Đã đóng")]:
             if student.get(key) is not None:
                 text += f" {label} theo hồ sơ: **{student[key]:,.0f} VNĐ**."
+        if "phi khac" in q:
+            text += "\n" + d._other_fees(student, role == "parent").text
+        if formal:
+            text += "\nChưa có xác nhận đăng ký chính thức trong hồ sơ. " + ac._forecast(data)
         return reply("TUITION", text, "payment", model)
     tool = decision.tool if decision else "other"
     # "Quay lại kế hoạch lúc đầu, sau lần đổi ý..." names the old topic,
@@ -616,6 +634,7 @@ async def respond(query, history, role, student, token):
             "PLAN_RECALL",
             ("Lựa chọn ban đầu là " if old else "Kế hoạch mới nhất là ")
             + summary(state, offers)
+            + (f", tối đa {state.budget // state.rate} TC theo ngân sách" if state.budget and state.rate and not state.credits else "")
             + ".",
             model=model,
             memory=session.encode(role, student),

@@ -246,7 +246,8 @@ def contextual_facts(query, q, history, role, student, kb):
         speaker = "Cháu" if parent else "Mình"
         return d.Answer("UNAVAILABLE", f"{speaker} không có thông tin liên hệ riêng của giảng viên. Văn phòng khoa có thể giúp kết nối với thầy cô phụ trách môn học.")
     if parent and "bang diem" in q and re.search("bam|vao dau|muc nao|cach xem", q):
-        return d.Answer("NAVIGATION", "Anh chị vào **Cổng phụ huynh**, chọn **Tra cứu kết quả học tập** rồi xem **Bảng điểm chi tiết** của cháu.")
+        extra = " Để kiểm tra học phí, chọn Học Phí & Hướng Dẫn Thanh Toán trên Cổng phụ huynh." if "hoc phi" in q else ""
+        return d.Answer("NAVIGATION", "Anh chị vào **Cổng phụ huynh**, chọn **Tra cứu kết quả học tập** rồi xem **Bảng điểm chi tiết** của cháu." + extra)
     if not student:
         return None
     previous = next((d.norm(t["text"]) for t in reversed(history) if t["role"] == "user"), "")

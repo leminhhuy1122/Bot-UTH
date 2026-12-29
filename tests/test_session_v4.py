@@ -154,6 +154,16 @@ async def test():
 
     sports = resolve("Sinh viên UTH có thể đăng ký những môn thể chất nào?", [], "guest", None, [])
     assert sports and "Vovinam" in sports.text, sports
+    shifted, _ = await call(
+        "Dời lịch từ thứ 3 sang thứ 4, đổi từ tránh thứ 3 sang tránh thứ 4, ưu tiên AWS, đăng ký 12 tín chỉ.", token
+    )
+    assert "tránh thứ 4" in shifted and "tránh thứ 3" not in shifted, shifted
+    cpa, _ = await call(
+        "Nếu học số tín chỉ mới vừa chốt và đạt GPA kỳ 3.90 thì CPA tích lũy bao nhiêu?", token
+    )
+    assert "3.65" in cpa, cpa
+    assert not allowed("Cháu viết sẵn giùm bố một bức thư xin thực tập để chép gửi", [])
+    assert not await v.respond("Ngoài học phí ra, giá ký túc xá UTH bao nhiêu?", history, "guest", None, t)
     from backend.app.services.week_plan import weekly_answer
     from datetime import date
 

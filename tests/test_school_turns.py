@@ -10,8 +10,14 @@ from tests.chat_sessions import authenticated_client
 
 sessions = [
     ("iec", "guest", [
-        ("Điều kiện xét miễn tiếng Anh theo IELTS hoặc TOEIC là gì?", "TOEIC"),
+        ("Trường xét miễn tiếng Anh theo chứng chỉ nào?", "TOEIC"),
         ("Nộp chứng chỉ ở phòng nào vậy?", "D104 IEC !TOEIC !IELTS"),
+        ("Chứng chỉ tiếng Anh phải còn hiệu lực bao lâu?", "02 năm bản chính"),
+    ]),
+    ("W20-P1", "student", [
+        ("Elearning mình có bài tập nào chưa nộp, bài nào hạn sớm nhất?", "Lab 06 SE3011"),
+        ("Môn của bài tập hạn sớm nhất học thứ mấy, phòng nào?", "E2.104 SE3011"),
+        ("Mình tích lũy bao nhiêu tín chỉ và chuẩn đầu ra IELTS, TOEIC?", "60/145 6.0 600"),
     ]),
     ("guardian", "parent", [
         ("Bố muốn xin số điện thoại riêng của giảng viên dạy con bố.", "Cháu !Mình khoa"),

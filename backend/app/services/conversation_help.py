@@ -27,6 +27,15 @@ def study_strategy(query, student):
     if not target and not (new and gpa):
         return None
     lines = [f"Tạm tính theo CPA **{old:.2f}/4** và giả định cả **{credits:g} tín chỉ** tích lũy đều tính vào CPA."]
+    if "xep loai" in q:
+        rank = next(label for threshold, label in [(3.6,"Xuất sắc"), (3.2,"Giỏi"), (2.5,"Khá"), (2,"Trung bình"), (0,"Yếu")] if old >= threshold)
+        lines.append(f"CPA hiện tại thuộc mức {rank}.")
+    if "thieu" in q and "tot nghiep" in q:
+        from .academic import snapshot
+        data = snapshot(student)
+        if data:
+            gap = max(0, data["summary"]["totalRequiredCredits"] - credits)
+            lines.append(f"Còn thiếu {gap:g} tín chỉ so với tổng yêu cầu.")
     if new and gpa:
         n, grade = int(new[1] or new[2]), float(gpa[1])
         if not (n > 0 and 0 <= grade <= 4):
