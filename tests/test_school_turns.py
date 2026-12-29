@@ -21,6 +21,8 @@ sessions = [
         ("Ra trường cần bao nhiêu TC vậy?", "56/145 89 !HK2"),
         ("Mình cần tích lũy bao nhiêu tín chỉ để tốt nghiệp?", "56/145 89 !HK2"),
         ("toi can hoc bao nhieu tin chi de ra truong", "56/145 89 !HK2"),
+        ("Gợi ý môn đăng ký kỳ sau cho mình", "HK2"),
+        ("Còn bao nhiêu tín nữa?", "56/145 89 !HK2"),
     ]),
     (
         "sv",

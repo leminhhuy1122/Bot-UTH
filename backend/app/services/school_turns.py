@@ -84,7 +84,15 @@ def resolve(query, history, role, student, kb):
     q = fold(d.active_request(query))
     # A degree-wide credit target takes precedence over a previous term plan.
     if (
-        re.search(r"\b(?:ra truong|tot nghiep)\b", q)
+        (
+            re.search(r"\b(?:ra truong|tot nghiep)\b", q)
+            or re.fullmatch(
+                r"(?:(?:vay|the|minh|toi|em|chau|con toi|thi) )*"
+                r"con (?:thieu |phai hoc |can hoc )?(?:bao nhieu|may) (?:tin(?: chi)?|tc)"
+                r"(?: nua)?(?: vay| a| nhi| nhe| ban| em)*",
+                q,
+            )
+        )
         and re.search(
             r"\b(?:bao nhieu|may|tong so|con thieu|can du|can them) (?:tin(?: chi)?|tc)\b"
             r"|\b(?:tin chi|tc) (?:la |can )?bao nhieu\b", q
