@@ -76,6 +76,12 @@ def classify(q):
     ):
         return "" if "chuong trinh khung" not in q else "frame"
 
+    if (
+        re.search(r"\b(?:goi y|xep lich|lap ke hoach)\b", q)
+        and re.search(r"dang ky|chon mon|tin chi", q)
+        and not re.search("cpa|gpa|dang ky xet", q)
+    ):
+        return "plan"
     if re.search(TERM, q):
         return "term"
     if re.search(FRAME, q) and not re.search(
@@ -283,17 +289,50 @@ def plan_text(data, q, texts, refs, goal=None):
     return "\n\n".join(lines)
 
 
+def _asks_forecast(q):
+    return bool(re.search(r"mon du kien|du kien hoc|mon sap hoc|hoc phan du kien", q))
+
+
+def _forecast(data):
+    if not data:
+        return "Chưa có dữ liệu khung để đối chiếu các môn dự kiến.\n"
+    classes = [f"{c['name']} ({c['code']})" for c in data["offers"] if c["planned"]]
+    if not classes:
+        return "Chưa có môn dự kiến trong hồ sơ.\n"
+    return (
+        f"{data['upcoming']} dự kiến: "
+        + ", ".join(classes)
+        + ". Chưa xác nhận đăng ký.\n"
+    )
+
+
 def frame_text(data, q, refs):
     rows = [c for t in data["terms"] for c in t["courses"]]
     n = re.search(r"(?:ky|hk) *(?:thu )?([1-8]|dau|mot|hai)\b", q)
     if re.search(r"\bnam nhat\b", q) and not n:
         n = re.search("(dau)", "dau")
+    electives = [c for c in rows if c["electiveGroup"]]
+    note = ""
+    if electives:
+        group = electives[0]["electiveGroup"]
+        options = [c for c in electives if c["electiveGroup"] == group]
+        required = options[0]["groupRequiredCredits"]
+        if required and all(c["credits"] == required for c in options):
+            note = (
+                f"Nhóm {group} chỉ cần **chọn 1 trong {len(options)} môn** ({required} TC): "
+                + " hoặc ".join(c["name"] for c in options)
+                + "."
+            )
+    if note and "tu chon" in q and not n and not re.search("tien quyet|bat buoc", q):
+        return note
     if n and not "tien quyet" in q:
         num = {"mot": 1, "dau": 1, "hai": 2}.get(n[1], n[1])
         term = data["terms"][int(num) - 1]
         names = "\n".join(
             f"- {c['name']} ({c['code']}, {c['credits']} TC)" for c in term["courses"]
         )
+        if note and any(c["electiveGroup"] for c in term["courses"]):
+            names += "\n" + note
         return f"**{term['name']} theo khung {data['major']}** · {term['totalCredits']} TC\n{names}\nĐây là lộ trình chuẩn. Nếu bạn muốn xem môn thực tế đã học, cho mình biết năm học nhé."
     matched = [c for c in rows if norm(c["name"]) in q or norm(c["code"]) in q]
     if (
@@ -311,19 +350,24 @@ def frame_text(data, q, refs):
     if "tien quyet" in q:
         names = {x["code"]: x["name"] for x in rows}
         selected = matched or [x for x in data["offers"] if x["planned"]]
-        return "Điều kiện theo khung của bạn:\n" + "\n".join(
-            "- "
-            + x["name"]
-            + (
-                ": cần đạt "
-                + names[x["prerequisites"]]
-                + " ("
-                + x["prerequisites"]
-                + ")"
-                if x["prerequisites"]
-                else ": chưa ghi nhận môn tiên quyết"
+        prefix = _forecast(data) if _asks_forecast(q) else ""
+        return (
+            prefix
+            + "Điều kiện theo khung của bạn:\n"
+            + "\n".join(
+                "- "
+                + x["name"]
+                + (
+                    ": cần đạt "
+                    + names[x["prerequisites"]]
+                    + " ("
+                    + x["prerequisites"]
+                    + ")"
+                    if x["prerequisites"]
+                    else ": chưa ghi nhận môn tiên quyết"
+                )
+                for x in selected
             )
-            for x in selected
         )
     if "tu chon" in q and not matched:
         matched = [c for c in rows if c["electiveGroup"]]
@@ -399,6 +443,7 @@ async def respond(query, history, role, student, kind="", catalog=None):
             q,
         )
         and re.search("hoc phan|mon hoc|ky toi|ky sau", q)
+        and not re.search("xin mo (?:them )?lop|mo them lop hoc phan", q)
         and student
     ):
         data = snapshot(student, catalog=catalog)
@@ -414,6 +459,8 @@ async def respond(query, history, role, student, kind="", catalog=None):
             )
     if "chuong trinh khung" in q and re.search("mo muc|bam|o dau|vao muc", q):
         text = "Vào **Dịch vụ sinh viên → Chương trình khung**, mở từng học kỳ và xem cột môn tiên quyết."
+        if re.search("dang ky hoc phan|dang ky mon", q):
+            text += " Để đăng ký, mở **Đăng ký học phần**, chọn học kỳ và kiểm tra lớp trước khi xác nhận."
         return (
             d.Answer("NAVIGATION", text),
             (text, nav.action("curriculum")) if role == "student" else None,
@@ -766,15 +813,23 @@ def multi(query, q, s, role, history):
         "uth" in q
         and "nganh" in q
         and re.search("co nganh|dao tao nganh", q)
-        and re.search("cntt|cong nghe thong tin|khoa hoc du lieu", q)
+        and re.search(
+            "cntt|cong nghe thong tin|khoa hoc du lieu|ky thuat phan mem|ktpm", q
+        )
     ):
         from .academic import catalogue
 
+        aliases = {
+            "cong nghe thong tin": r"cntt|cong nghe thong tin",
+            "khoa hoc du lieu": r"khoa hoc du lieu|tri tue nhan tao",
+            "ky thuat phan mem": r"ky thuat phan mem|ktpm",
+        }
         matches = [
             m
             for m in catalogue()
-            if re.search(
-                "cong nghe thong tin|khoa hoc du lieu|tri tue nhan tao", norm(m)
+            if any(
+                key in norm(m) and re.search(pattern, q)
+                for key, pattern in aliases.items()
             )
         ]
         if matches:
@@ -901,25 +956,37 @@ def multi(query, q, s, role, history):
         for c in courses:
             text += f"\n{c['name']}: {c['credits']} TC × {price:,} = {c['credits'] * price:,} đ."
         return result(LABEL + "\n" + text, "ACADEMIC", "grades")
+    tc = re.search(r"\b([1-9]\d?) *(?:tin chi|tin|tc)\b", q)
+    if (
+        tc
+        and re.search(r"(?:moi|mot|1) (?:hoc )?ky|ky toi", q)
+        and re.search(r"(may|bao nhieu) (?:hoc )?ky|ky nua", q)
+        and s.get("requiredCredits")
+        and s.get("accumulatedCredits") is not None
+    ):
+        remaining = max(0, int(s["requiredCredits"] - s["accumulatedCredits"]))
+        load = int(tc[1])
+        count = (remaining + load - 1) // load
+        text = f"Còn {remaining} tín chỉ. Với {load} TC/kỳ, cần ít nhất **{count} kỳ**"
+        if count:
+            text += f", kỳ cuối còn {remaining - (count - 1) * load} tín chỉ nếu đủ lớp và đạt tất cả."
+        else:
+            text += ". Đã đủ số tín chỉ yêu cầu."
+        if re.search("cpa|toi da|tran tin chi|gioi han", q):
+            if s.get("cpa4") is not None:
+                text += f" CPA hiện tại {s['cpa4']:.2f}/4.00."
+            text += (
+                f" Mức {load} TC "
+                + ("không vượt" if load <= 24 else "vượt")
+                + " trần học mới 24 tín chỉ của bản demo. Cần kiểm tra cảnh báo học vụ, giới hạn từng kỳ và môn tiên quyết trước khi chốt."
+            )
+        return result(text, "CREDITS", "curriculum")
     if "dang ky" in q and "cpa" in q and "toi da" in q and "tin chi" in q:
         return result(
             f"CPA hiện tại {s['cpa4']:.2f}/4.00. Tài liệu trên cổng nêu tối đa 24 tín chỉ cho học mới. Mức 20 tín chỉ còn tùy quy định từng kỳ và cảnh báo học vụ. Chưa có quyết định riêng của khóa để chốt giới hạn cá nhân.",
             "REGISTRATION",
             "course-registration",
         )
-    tc = re.search(r"(\d+) *(?:tin chi|tin|tc)\b", q)
-    if (
-        tc
-        and int(tc[1]) > 0
-        and re.search("moi ky|ky toi", q)
-        and re.search("may ky|bao nhieu ky|ky nua", q)
-    ):
-        remaining = max(0, int(s["requiredCredits"] - s["accumulatedCredits"]))
-        count = (remaining + int(tc[1]) - 1) // int(tc[1])
-        text = f"Còn {remaining} tín chỉ. Với {tc[1]} TC/kỳ, cần ít nhất **{count} kỳ**, kỳ cuối còn {remaining - (count - 1) * int(tc[1]) if count else 0} tín chỉ nếu đủ lớp và đạt tất cả."
-        if "cpa" in q:
-            text += f" CPA {s['cpa4']:.2f}. Mức {tc[1]} TC cần đối chiếu hạn mức cá nhân và điều kiện môn trước khi đăng ký."
-        return result(text, "CREDITS", "curriculum")
 
 
 class StudyGoal(BaseModel):

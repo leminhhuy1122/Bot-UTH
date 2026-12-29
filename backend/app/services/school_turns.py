@@ -4,7 +4,8 @@ import re
 from datetime import date
 
 from . import dialogue as d
-from .academic import CLC_RATE, STANDARD_RATE
+from .academic import CLC_RATE, STANDARD_RATE, snapshot
+from .academic_dialogue import _forecast
 from .curated_knowledge import campus_answer
 from .uth_scope import fold
 from .week_plan import LABEL, weekdays
@@ -64,7 +65,7 @@ def _public_policy(q, kb):
     elif (
         re.search("toeic|ielts", q)
         and re.search("xet mien|chuan dau ra", q)
-        and re.search("ho so|nop o dau|nop tai dau", q)
+        and re.search("ho so|nop .*o dau|nop o dau|nop tai dau|nop .*phong nao", q)
         and "hoc phi" not in q
     ):
         marker = "chung chi toeic"
@@ -73,6 +74,13 @@ def _public_policy(q, kb):
     for item in kb:
         text = item.get("answer") or ""
         if marker in fold(text):
+            if marker == "chung chi toeic" and re.search(
+                "tot nghiep|ra truong|chuan dau ra", q
+            ):
+                text = (
+                    "Đây là mức xét miễn chung. Cần đối chiếu chuẩn tốt nghiệp riêng của ngành và khóa.\n"
+                    + text
+                )
             return d.Answer(
                 "POLICY",
                 "Theo tài liệu trên cổng UTH Demo:\n" + text,
@@ -80,8 +88,151 @@ def _public_policy(q, kb):
             )
 
 
+def _degree_progress(q, student, role):
+    credit = r"(?:tin chi|tc|tin)\b"
+    graduation = re.search(r"\b(?:tot nghiep|ra truong)\b", q)
+    if (
+        re.search("hoc lai|cai thien", q)
+        and re.search(r"\b" + credit, q)
+        and re.search(
+            r"(?:hai|2) lan|tinh doi|cong doi|tinh them|cong them|tinh trung", q
+        )
+    ):
+        return d.Answer(
+            "CREDITS",
+            "Không cộng tín chỉ hai lần. Trong chương trình demo, học cải thiện một môn đã đạt "
+            "có thể thay đổi CPA nhưng không tăng số tín chỉ tích lũy. Môn chưa đạt chỉ được tính khi học lại và đạt.",
+        )
+    if (
+        graduation
+        and not re.search("neu .*them|gia su|moi (?:hoc )?ky", q)
+        and re.search(
+            r"(?:cu |chi can |da )?du (?:\d+ )?(?:tin|tc)\b|dieu kien (?:de |xet )?(?:tot nghiep|ra truong)",
+            q,
+        )
+        and not re.search(
+            "bao nhieu|may ky|dang ky|hoc phi|hoc bong|tieng anh|khi nao|ngoai ngu|mon du kien|tien quyet|chuong trinh khung|thu tuc",
+            q,
+        )
+    ):
+        text = "Đủ tín chỉ chưa tự động đủ điều kiện tốt nghiệp. Cần đối chiếu các học phần bắt buộc, nhóm tự chọn, CPA và chuẩn đầu ra theo ngành, khóa."
+        if (
+            student
+            and student.get("requiredCredits")
+            and student.get("accumulatedCredits") is not None
+        ):
+            acc, total = student["accumulatedCredits"], student["requiredCredits"]
+            text += f" Hồ sơ hiện ghi nhận **{acc:g}/{total:g} tín chỉ**."
+            if total > acc:
+                text += f" Còn thiếu **{total - acc:g} tín chỉ**."
+        return d.Answer("GRADUATION", text)
+    if (
+        not student
+        or not student.get("requiredCredits")
+        or student.get("accumulatedCredits") is None
+    ):
+        return
+    acc, total = student["accumulatedCredits"], student["requiredCredits"]
+    if (
+        re.search("phan tram", q)
+        and re.search("tich luy|tien do|hoan thanh", q)
+        and re.search("tin chi|chuong trinh|khoa hoc", q)
+        and not re.search("hoc phi|hoc bong|diem|cpa", q)
+    ):
+        return d.Answer(
+            "CREDITS",
+            f"Tiến độ theo tín chỉ là **{100 * acc / total:.1f}%** ({acc:g}/{total:g} tín chỉ), còn thiếu **{max(0, total - acc):g} tín chỉ**.",
+        )
+    extra = re.search(
+        r"\b(?:qua|dat|hoc|tich luy|dau) (?:duoc |them |tron )*(\d{1,2}) *" + credit, q
+    )
+    if (
+        extra
+        and re.search("neu|gia su|them", q)
+        and re.search(
+            "con thieu|con (?:lai )?(?:bao nhieu|may)|du (?:de |tin)|tich luy duoc bao nhieu",
+            q,
+        )
+        and not re.search(
+            "moi ky|moi hoc ky|hoc lai|cai thien|hoc phi|cpa|gpa|may ky|bao nhieu ky", q
+        )
+    ):
+        n = int(extra[1])
+        gap = total - acc - n
+        result = (
+            f"còn thiếu **{gap:g} tín chỉ**"
+            if gap > 0
+            else "đủ về số tín chỉ, vẫn cần đối chiếu các điều kiện tốt nghiệp khác"
+        )
+        return d.Answer(
+            "CREDITS",
+            f"Nếu đạt thêm {n} tín chỉ mới được tính vào chương trình, tổng sẽ là **{acc + n:g}/{total:g} tín chỉ**, {result}.",
+        )
+
+
 def resolve(query, history, role, student, kb):
     q = fold(d.active_request(query))
+    if re.search(r"rut (?:bot |huy )?(?:hoc phan|mon hoc|mon da dang ky)", q):
+        for item in kb:
+            if "rut hoc phan da dang ky" in fold(item.get("question") or ""):
+                return d.Answer("REGISTRATION", item["answer"], (item["question"],))
+    if "hoc moi" in q and "toi da" in q and re.search(r"diem f|rot mon|hoc lai", q):
+        return d.Answer(
+            "REGISTRATION",
+            "Theo cổng demo, học mới tối đa **24 tín chỉ/học kỳ**. Giới hạn cá nhân có thể thấp hơn theo tình trạng học vụ. Môn bắt buộc điểm F phải học lại và đạt. Với môn tự chọn, kiểm tra lựa chọn thay thế trong cùng nhóm để đủ tín chỉ.",
+        )
+    if (
+        student
+        and re.search("tot nghiep|ra truong", q)
+        and "hoc phi" in q
+        and re.search("ngoai ngu|chuan dau ra|tieng anh", q)
+        and re.search("no hoc phi|con no|cong no", q)
+    ):
+        debt = student.get("debtAmount")
+        balance = (
+            "Mình chưa có số liệu công nợ."
+            if debt is None
+            else f"Công nợ học phí hiện tại: **{debt:,.0f} VNĐ**."
+        )
+        return d.Answer(
+            "GRADUATION",
+            balance
+            + " Ngoài tín chỉ, cần kiểm tra các môn bắt buộc, CPA, chuẩn đầu ra ngoại ngữ theo ngành và khóa, và hoàn tất nghĩa vụ tài chính. Hãy đối chiếu với Phòng Đào tạo và bộ phận học phí trước đợt xét. Chỉ từ công nợ hiện tại chưa thể kết luận kết quả xét tốt nghiệp.",
+        )
+    progress = _degree_progress(q, student, role)
+    if progress:
+        return progress
+    if (
+        student
+        and "thieu" in q
+        and "tich luy" in q
+        and re.search("diem f|mon rot|cpa|khoa may|mon du kien", q)
+        and student.get("requiredCredits")
+        and student.get("accumulatedCredits") is not None
+        and not re.search("hoc phi|hoc bong|ren luyen|moi ky|may ky|nam may", q)
+    ):
+        acc, total = student["accumulatedCredits"], student["requiredCredits"]
+        parts = [
+            f"Đã tích lũy **{acc:g}/{total:g} tín chỉ**, còn thiếu **{max(0, total - acc):g} tín chỉ**."
+        ]
+        if "khoa may" in q and student.get("cohort"):
+            parts.insert(0, f"Khóa {student['cohort']}.")
+        if "cpa" in q and student.get("cpa4") is not None:
+            parts.append(f"CPA hiện tại **{student['cpa4']:.2f}/4.00**.")
+        if re.search("diem f|mon rot", q):
+            failed = [
+                c["name"]
+                for c in student.get("coursesDetail", [])
+                if c.get("scoreLetter") == "F"
+            ]
+            parts.append(
+                "Môn điểm F: " + ", ".join(failed) + "."
+                if failed
+                else "Chưa thấy môn điểm F trong bảng điểm hiện có."
+            )
+        if "mon du kien" in q:
+            parts.append(_forecast(snapshot(student)))
+        return d.Answer("CREDITS", " ".join(parts))
     # A degree-wide credit target takes precedence over a previous term plan.
     if (
         (
@@ -95,22 +246,34 @@ def resolve(query, history, role, student, kb):
         )
         and re.search(
             r"\b(?:bao nhieu|may|tong so|con thieu|can du|can them) (?:tin(?: chi)?|tc)\b"
-            r"|\b(?:tin chi|tc) (?:la |can )?bao nhieu\b", q
+            r"|\b(?:tin chi|tc) (?:la |can )?bao nhieu\b",
+            q,
         )
         and not re.search(
             r"\b(?:moi (?:hoc )?ky|ky sau|ky toi|hoc phi|hoc bong|cpa|gpa|goi y|thuc tap|khoa luan|do an"
-            r"|quy doi|tieng anh|(?:bao nhieu|may) (?:hoc )?ky|dang ky xet|hoc ky doanh nghiep)\b", q
+            r"|quy doi|tieng anh|(?:bao nhieu|may) (?:hoc )?ky|dang ky xet|hoc ky doanh nghiep)\b",
+            q,
         )
     ):
         if not student:
-            return d.Answer("CREDITS", "Số tín chỉ tốt nghiệp tùy ngành và khóa học. Bạn đăng nhập để mình đối chiếu số đã tích lũy và số còn thiếu theo chương trình của bạn nhé.")
+            return d.Answer(
+                "CREDITS",
+                "Số tín chỉ tốt nghiệp tùy ngành và khóa học. Bạn đăng nhập để mình đối chiếu số đã tích lũy và số còn thiếu theo chương trình của bạn nhé.",
+            )
         acc = student.get("accumulatedCredits")
         total = student.get("requiredCredits")
         if acc is None or not total:
-            return d.Answer("CREDITS", "Mình chưa đủ dữ liệu tín chỉ của chương trình để tính phần còn thiếu.")
+            return d.Answer(
+                "CREDITS",
+                "Mình chưa đủ dữ liệu tín chỉ của chương trình để tính phần còn thiếu.",
+            )
         subject = "Cháu" if role == "parent" else "Bạn"
         gap = total - acc
-        progress = f"cần tích lũy thêm **{gap:g} tín chỉ**" if gap > 0 else "đã đủ số tín chỉ yêu cầu"
+        progress = (
+            f"cần tích lũy thêm **{gap:g} tín chỉ**"
+            if gap > 0
+            else "đã đủ số tín chỉ yêu cầu"
+        )
         return d.Answer(
             "CREDITS",
             f"{subject} {progress}. Hiện {subject.lower()} đã tích lũy **{acc:g}/{total:g} tín chỉ** theo chương trình khung. "
@@ -128,7 +291,10 @@ def resolve(query, history, role, student, kb):
 
         info = find_curated_answer("các môn giáo dục thể chất")
         if info and info.get("tc_id") == "TC14":
-            return d.Answer("CURRICULUM", info["reply"])
+            lead = ""
+            if "bat buoc" in q:
+                lead = "Danh sách môn thể chất không cho biết môn nào bắt buộc với từng khóa. Cần đối chiếu chương trình khung đúng ngành và khóa.\n"
+            return d.Answer("CURRICULUM", lead + info["reply"])
     if (
         "hoc phi" in q
         and "tin chi" in q
@@ -234,6 +400,12 @@ def resolve(query, history, role, student, kb):
         # Carry a credit quantity only between consecutive tuition quotations.
         recent = [fold(t["text"]) for t in history[-4:] if t["role"] == "user"]
         count = re.search(r"\b(\d{1,2}) *(?:tin chi|tc)\b", q)
+        correction = re.split(
+            r"\b(?:a nham|sua lai|doi lai|rut xuong|giam xuong|tang len|thay bang|chot lai)\b",
+            q,
+        )[-1]
+        if correction != q:
+            count = re.search(r"\b(\d{1,2}) *(?:tin chi|tc)\b", correction) or count
         prior_count = re.search(r"\b(\d{1,2}) *(?:tin chi|tc)\b", prev)
         scope = " ".join(recent + [q])
         if (
@@ -243,9 +415,13 @@ def resolve(query, history, role, student, kb):
             and (count or prior_count)
         ):
             n = int((count or prior_count)[1])
+            intro = ""
+            if re.search("khung|chuong trinh", q) and "bao nhieu tin" in q:
+                intro = "Tài liệu chung trên cổng nêu khoảng 120 tín chỉ cho khung chuẩn. Tổng thực tế phụ thuộc ngành và khóa, một số hồ sơ demo yêu cầu 145 hoặc 150 tín chỉ. "
             return d.Answer(
                 "TUITION",
-                f"Theo đơn giá demo, {n} TC hệ đại trà là {n * STANDARD_RATE:,} đ, hệ chất lượng cao là {n * CLC_RATE:,} đ. Chênh lệch **{n * (CLC_RATE - STANDARD_RATE):,} đ**, chưa tính phí khác.",
+                intro
+                + f"Theo đơn giá demo, {n} TC hệ đại trà là {n * STANDARD_RATE:,} đ, hệ chất lượng cao là {n * CLC_RATE:,} đ. Chênh lệch **{n * (CLC_RATE - STANDARD_RATE):,} đ**, chưa tính phí khác.",
             )
         if count and re.search("chon he|he nao", q) and "trieu" in q:
             n = int(count[1])
@@ -271,7 +447,11 @@ def resolve(query, history, role, student, kb):
             rate = STANDARD_RATE if "dai tra" in q else CLC_RATE
             n = int(count[1])
             text = f"Dự trù theo đơn giá demo: {n} TC × {rate:,} đ = **{n * rate:,} đ**, chưa gồm phí khác."
-            if re.search("chuong trinh khung|tien quyet", q):
+            if student and "mon du kien" in q:
+                text += "\n" + _forecast(snapshot(student))
+            if re.search("chuong trinh khung|tien quyet", q) and not re.search(
+                r"khong (?:hoi|can|xem).{0,15}tien quyet", q
+            ):
                 text += "\nMở **Dịch vụ sinh viên → Chương trình khung** rồi chọn học kỳ để xem môn tiên quyết."
             return d.Answer("TUITION", text)
     if role == "guest" and not re.search(

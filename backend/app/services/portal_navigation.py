@@ -39,7 +39,7 @@ def guide(query, history):
     q = clean(query)
     if re.search(r"\b(?:lich su|bien lai|cap nhat|doi anh|mat the|cap lai|khong can|dung mo|khong mo|chua mo|neu|bao nhieu|may gio|thu may|quy dinh|dieu kien|loi|bi khoa|mo (?:them )?lop)\b", q):
         return None
-    direct = re.search(r"\b(?:mo|dan (?:minh|toi|em)|dua (?:minh|toi|em)|vao dau|(?:bam|vao|chon) (?:vao )?muc nao|bam (?:vao )?dau|chuyen (?:sang|den)|truy cap|chi (?:minh|toi|em) cach|huong dan|xem o dau)\b", q)
+    direct = re.search(r"\b(?:mo|dan (?:minh|toi|em)|dua (?:minh|toi|em)|vao dau|(?:bam|vao|chon) (?:vao )?(?:muc|cho) nao|bam (?:vao )?dau|chuyen (?:sang|den)|truy cap|chi (?:minh|toi|em) cach|huong dan|xem o dau)\b", q)
     if not direct and not re.search(r"\b(?:xem|tim|nop bai|dang ky)\b.*\bo dau\b", q):
         return None
     target = destination(q)

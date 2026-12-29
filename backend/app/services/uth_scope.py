@@ -17,7 +17,7 @@ WORK = re.compile(
     r"\b(?:dap an|loi giai|giai chi tiet|bai toan|bai van|van nghi luan|nghi luan xa hoi|"
     r"giai (?:ho |giup |dum |cho )?(?:(?:toi|em|minh|tui|t) )?(?:bai|de|cau|toan|he phuong trinh|phuong trinh)|"
     r"(?:viet|lam|soan|tao|hoan thanh|trinh bay|lap dan y|giai|tom tat|phan tich|tra loi|chon|dich|sua|cham) "
-    r"(?:(?:giup|ho|dum|cho|minh|toi|em|tui|chau|bac|anh|chi|mot|1|cai|phan|luon|bang|thu|lai) ){0,6}"
+    r"(?:(?:giup|ho|dum|cho|minh|toi|em|tui|chau|bac|anh|chi|mot|1|cai|phan|luon|bang|thu|lai|tron bo|toan bo|tat ca|het) ){0,6}"
     r"(?:bai (?:tap|nay|so|luan|lab|bao cao|thuyet trinh|tieu luan|tho|van|thi)|do an|tieu luan|van mau|tho|truyen|"
     r"bao cao|luan van|khoa luan|doan van|cau (?:hoi|so|\d+)|de thi|trac nghiem|phuong an dung|code|ham|script|email|doan email)|"
     r"(?:giai|lam|viet|soan) (?:bai|de|cau|van|toan) (?:nay|giup|ho|dum|cho|so|\d+)|"

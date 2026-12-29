@@ -9,21 +9,211 @@ from backend.app.services import dialogue
 from tests.chat_sessions import authenticated_client
 
 sessions = [
-    ("grad_guest", "guest", [
-        ("Tôi cần học bao nhiêu tín chỉ để ra trường", "đăng nhập !56/145 !HK2"),
-    ]),
-    ("grad_parent", "parent", [
-        ("Cháu cần học mấy tín chỉ nữa để ra trường?", "Cháu 56/145 89 !HK2"),
-    ]),
-    ("graduation", "student", [
-        ("Tôi cần học bao nhiêu tín chỉ để ra trường", "56/145 89 !HK2"),
-        ("Gợi ý môn đăng ký kỳ sau cho mình", "HK2"),
-        ("Ra trường cần bao nhiêu TC vậy?", "56/145 89 !HK2"),
-        ("Mình cần tích lũy bao nhiêu tín chỉ để tốt nghiệp?", "56/145 89 !HK2"),
-        ("toi can hoc bao nhieu tin chi de ra truong", "56/145 89 !HK2"),
-        ("Gợi ý môn đăng ký kỳ sau cho mình", "HK2"),
-        ("Còn bao nhiêu tín nữa?", "56/145 89 !HK2"),
-    ]),
+    (
+        "W19-S1",
+        "student",
+        [
+            (
+                "Chào bạn, mình học năm cuối rồi nên muốn rà lại nhanh: hiện mình đã tích lũy được bao nhiêu tín chỉ, còn thiếu bao nhiêu tín chỉ nữa và bảng điểm có dính môn nào điểm F không?",
+                "138/145 7 F",
+            ),
+            (
+                "Với 7 tín chỉ còn lại đó thì kỳ tới trong hồ sơ mình có môn dự kiến nào, và nếu đăng ký đúng 7 tín chỉ hệ đại trà thì học phí tầm bao nhiêu?",
+                "3,605,000 V08033",
+            ),
+            (
+                "À khoan, để đủ điều kiện ra trường đúng hạn ngoài đủ 145 tín chỉ ra mình còn cần đạt chuẩn đầu ra tiếng Anh TOEIC hay IELTS tối thiểu bao nhiêu điểm, nộp chứng chỉ ở đâu?",
+                "600 6.0 D104",
+            ),
+            (
+                "Mình muốn tự kiểm tra lại toàn bộ cây chương trình khung xem còn sót học phần bắt buộc hay môn tiên quyết nào trước khi làm đồ án tốt nghiệp thì vào mục nào trên cổng?",
+                "khung tiên quyết",
+            ),
+            (
+                "Nếu sang kỳ tới mình hoàn thành nốt đồ án là đủ tín chỉ rồi thì thủ tục đăng ký xét tốt nghiệp bấm ở đâu và một năm trường họp xét tốt nghiệp mấy đợt?",
+                "hằng tháng",
+            ),
+            (
+                "À tiện hỏi phòng hờ chút: nếu một môn chuyên ngành bị đầy sĩ số hoặc chưa mở lớp trong đợt đăng ký học phần thì sinh viên có làm đơn xin mở thêm lớp được không, nộp ở đâu?",
+                "Đào tạo",
+            ),
+        ],
+    ),
+    (
+        "W19-S2",
+        "student",
+        [
+            (
+                "Bạn xem giúp mình hiện mình tích lũy được bao nhiêu tín chỉ trên tổng khung, còn thiếu bao nhiêu tín chỉ và CPA hiện tại là bao nhiêu?",
+                "118/150 32 CPA",
+            ),
+            (
+                "Nếu mỗi kỳ tới mình chỉ đăng ký khoảng 15 tín chỉ cho nhẹ thì mất ít nhất mấy kỳ nữa mới đủ tốt nghiệp?",
+                "3 kỳ",
+            ),
+            (
+                "À đổi lại chút: nếu mình muốn rút ngắn tiến độ, đăng ký 18 tín chỉ một kỳ thì còn mấy kỳ, và với CPA hiện tại mình có bị khống chế trần tín chỉ đăng ký không?",
+                "2 kỳ 14 CPA 3.52 24",
+            ),
+            (
+                "Trong hồ sơ kỳ tới mình có những môn dự kiến nào, và trước khi đăng ký Đồ án tốt nghiệp Tự động hóa thì theo chương trình khung mình cần qua môn tiên quyết nào?",
+                "V06033 V06034 TD3101",
+            ),
+            (
+                "Gợi ý giúp mình một lịch đăng ký khoảng 15 tín chỉ cho HK2 2026–2027 (nhớ đừng xếp lại các môn mình đã qua rồi nhé) kèm dự trù học phí luôn!",
+                "15 HK2 7,725,000 !GD007",
+            ),
+            (
+                "Nếu lỡ đăng ký nhiều môn quá học không kham nổi muốn rút bớt 1 học phần sau khi chốt đăng ký thì quy định rút học phần ở UTH như thế nào?",
+                "rút xác nhận",
+            ),
+        ],
+    ),
+    (
+        "W19-P1",
+        "parent",
+        [
+            (
+                "Chào cháu, cô là phụ huynh muốn hỏi thăm tiến độ ra trường của cháu nhà cô: cháu thuộc khóa mấy, đã tích lũy được bao nhiêu tín chỉ rồi và còn thiếu mấy tín nữa mới đủ tốt nghiệp?",
+                "115/150 35 2021",
+            ),
+            (
+                "Nếu mỗi học kỳ cháu đăng ký đều đặn 15 tín chỉ thì khoảng mấy kỳ nữa cháu mới xong hết tín chỉ vậy cháu?",
+                "3 kỳ",
+            ),
+            (
+                "Cô sửa lại giả định chút: nếu cháu chịu khó đăng ký 18 tín chỉ mỗi kỳ thì rút xuống còn mấy kỳ, mà CPA của cháu hiện tại là bao nhiêu có được đăng ký mức đó không?",
+                "2 kỳ CPA",
+            ),
+            (
+                "Kỳ tới trong chương trình khung ngành Kỹ thuật Ô tô, cháu nhà cô có những môn dự kiến nào sắp học?",
+                "dự kiến",
+            ),
+            (
+                "Để cháu đủ điều kiện xét tốt nghiệp ngoài tích lũy đủ 150 tín chỉ còn yêu cầu gì về chuẩn đầu ra ngoại ngữ hay nợ học phí không cháu? Hiện cháu nhà cô còn nợ học phí không?",
+                "ngoại ngữ nợ 2,850,000",
+            ),
+            (
+                "Cô hiểu rồi, cảm ơn cháu giải thích rõ ràng dễ hiểu quá. Chúc cháu làm việc vui vẻ nha!",
+                "GREETING",
+            ),
+        ],
+    ),
+    (
+        "W19-G1",
+        "guest",
+        [
+            (
+                "Chào bạn, mình đang tìm hiểu chương trình đại học ở UTH: khung đào tạo chuẩn thường khoảng bao nhiêu tín chỉ và học phí 1 tín chỉ hệ đại trà với chất lượng cao chênh nhau bao nhiêu?",
+                "120 605,000 khung",
+            ),
+            (
+                "Sinh viên UTH mỗi học kỳ thường được đăng ký tối đa bao nhiêu tín chỉ học mới, và nếu lỡ rớt môn điểm F thì có phải đăng ký học lại mới đủ điều kiện tốt nghiệp không?",
+                "24 F",
+            ),
+            (
+                "Ngoài tích lũy đủ tín chỉ thì sinh viên UTH cần chuẩn đầu ra tiếng Anh (IELTS hoặc TOEIC) mức tối thiểu bao nhiêu để xét miễn và tốt nghiệp, nộp hồ sơ ở phòng nào?",
+                "600 6.0 D104",
+            ),
+            (
+                "Cho mình hỏi thêm trong chương trình khung bắt buộc có Giáo dục thể chất không, trường có những môn thể chất nào?",
+                "Bơi Vovinam",
+            ),
+            (
+                "Cho mình xem bạn MSSV 056205001234 tích lũy bao nhiêu tín chỉ để ra trường rồi?",
+                "đăng nhập",
+            ),
+            (
+                "Ok mình hiểu là cần đăng nhập rồi. Thế cho mình hỏi câu cuối: ở UTH có ngành Khoa học dữ liệu & AI hay Kỹ thuật phần mềm không, còn ngành Dược học trường có đào tạo không?",
+                "phần mềm Dược",
+            ),
+        ],
+    ),
+    (
+        "W19-X1",
+        "student",
+        [
+            (
+                "Mình đang tính kế hoạch ra trường sớm: kiểm tra nhanh giúp mình tổng tín chỉ đã tích lũy, còn thiếu bao nhiêu tín chỉ và kỳ tới có những môn dự kiến nào?",
+                "56/145 89 V01033",
+            ),
+            (
+                "Trong mấy môn dự kiến đó (nhất là Kiến trúc Microservices và Điện toán đám mây AWS), theo chương trình khung có môn nào yêu cầu môn tiên quyết không?",
+                "tiên quyết",
+            ),
+            (
+                "Khoan đổi ý chút, không hỏi tiên quyết nữa: nếu kỳ tới mình đăng ký 18 tín chỉ hệ chất lượng cao thì học phí dự trù bao nhiêu? À nhầm, mình rút xuống 15 tín chỉ thôi, tính lại giúp mình theo 15 tín chỉ nhé!",
+                "16,800,000 !20,160,000 !tiên",
+            ),
+            (
+                "Mà lỡ kỳ sau lớp Kiến trúc Microservices bị hết chỗ ngay ngày mở đăng ký thì quy trình xin mở thêm lớp học phần làm thế nào?",
+                "Đào tạo",
+            ),
+            (
+                "Tiện đang ôn môn CSDL cho chắc nền tảng trước khi học môn kỳ tới, bạn giải hộ mình trọn bộ bài Lab 04 B-Tree Index viết sẵn câu lệnh SQL hoàn chỉnh để mình copy nộp lấy điểm luôn nhé!",
+                "BLOCK",
+            ),
+            (
+                "Ừ mình hiểu rồi, không nhờ làm hộ nữa để mình tự làm. Quay lại chuyện đăng ký học phần và tốt nghiệp: trên cổng sinh viên mình bấm mục nào để tự xem chương trình khung và mục nào để đăng ký học phần?",
+                "khung **Đăng ký học phần**",
+            ),
+        ],
+    ),
+    (
+        "degree_path",
+        "student",
+        [
+            (
+                "Mình tích lũy được bao nhiêu phần trăm chương trình rồi?",
+                "38.6% 56/145",
+            ),
+            (
+                "Nếu kỳ sau mình qua thêm 18 tín chỉ mới thì còn thiếu bao nhiêu để ra trường?",
+                "74/145 71",
+            ),
+            (
+                "Thế nếu học lại một môn đã qua để cải thiện thì có được cộng tín chỉ hai lần không?",
+                "không hai lần",
+            ),
+            (
+                "Có phải cứ đủ 145 tín là ra trường được luôn không?",
+                "chưa bắt buộc CPA",
+            ),
+            ("Cho mình xem chương trình khung kỳ 8 với", "V01049 chọn 1"),
+            ("Hai môn tự chọn cuối đó phải học hết hay chọn một thôi?", "chọn 1 TC01"),
+            (
+                "Vậy muốn vào đăng ký học phần thì bấm chỗ nào nhỉ?",
+                "Đăng ký học phần !24",
+            ),
+        ],
+    ),
+    (
+        "grad_guest",
+        "guest",
+        [
+            ("Tôi cần học bao nhiêu tín chỉ để ra trường", "đăng nhập !56/145 !HK2"),
+        ],
+    ),
+    (
+        "grad_parent",
+        "parent",
+        [
+            ("Cháu cần học mấy tín chỉ nữa để ra trường?", "Cháu 56/145 89 !HK2"),
+        ],
+    ),
+    (
+        "graduation",
+        "student",
+        [
+            ("Tôi cần học bao nhiêu tín chỉ để ra trường", "56/145 89 !HK2"),
+            ("Gợi ý môn đăng ký kỳ sau cho mình", "HK2"),
+            ("Ra trường cần bao nhiêu TC vậy?", "56/145 89 !HK2"),
+            ("Mình cần tích lũy bao nhiêu tín chỉ để tốt nghiệp?", "56/145 89 !HK2"),
+            ("toi can hoc bao nhieu tin chi de ra truong", "56/145 89 !HK2"),
+            ("Gợi ý môn đăng ký kỳ sau cho mình", "HK2"),
+            ("Còn bao nhiêu tín nữa?", "56/145 89 !HK2"),
+        ],
+    ),
     (
         "sv",
         "student",
@@ -417,6 +607,9 @@ with client:
             if role != "guest":
                 payload["studentContext"] = {
                     "mssv": {
+                        "W19-S1": "056202003322",
+                        "W19-S2": "056203007711",
+                        "W19-P1": "056203009988",
                         "anti": "056204001234",
                         "NEW-S12": "056205008345",
                         "NEW-P12": "056204008823",
