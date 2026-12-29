@@ -67,6 +67,18 @@ def main():
         text,meta = ask("Bạn có thể giúp gì cho mình?",stream=True)
         assert "UTH Assistant" in text and llm.await_count == 1
         assert meta["engine"] == "UTH Agent / demo-model"
+        assert meta["analysisModel"] == "demo-model"
+        llm.return_value = '{"mode":"local","session":{"tool":"plan","days":"replace"}}'
+        llm.reset_mock()
+        text,meta = ask("Lập kế hoạch đăng ký 12 tín chỉ kỳ tới, tránh thứ 3, ngân sách 14 triệu")
+        assert meta["analysisModel"] == "demo-model" and "12 tín chỉ" in text, text
+        assert llm.await_count == 1
+        assert "Nguyễn Văn A" not in str(llm.await_args) and sid not in str(llm.await_args)
+        history.clear()
+        llm.return_value = '{"mode":"knowledge","steps":["budget","workload"]}'
+        text,meta = ask("Sinh viên UTH có thể đăng ký những môn thể chất nào?", True, True)
+        assert meta["analysisModel"] == "demo-model" and "Vovinam" in text and "ngân sách" not in text
+        history.clear()
         import asyncio
         llm.return_value = "Lực đẩy bằng trọng lượng tàu."
         assert llm.return_value == asyncio.run(agent.check_explanation("Lực đẩy lớn hơn trọng lượng tàu", ["Vì sao tàu nổi?"], "guest"))

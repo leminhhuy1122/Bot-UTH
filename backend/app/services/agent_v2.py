@@ -11,7 +11,53 @@ from backend.app.services.nlp_engine import match_knowledge_items, tokenize, VIE
 from backend.app.core.security import is_prompt_injection, is_pii_or_confidential_attempt
 
 
+from . import session_v4
+
+# Advice is separate from academic rules. The model ranks the trade-offs,
+# while factual amounts, availability and deadlines are always resolved locally.
+STEPS = {
+    "budget": ("ngan sach|hoc phi|tien|trieu|chi phi", "Nếu ngân sách là giới hạn chính, hãy trừ các khoản bắt buộc trước khi chọn số tín chỉ để tránh thiếu tiền khi đăng ký."),
+    "prerequisites": ("tien quyet|mon rot|hoc lai|cham tien do|tot nghiep", "Ưu tiên môn mở đường cho học phần tiếp theo. Nếu hoãn môn này, hãy kiểm tra kỳ mở lớp kế tiếp để biết có chậm tiến độ không."),
+    "workload": ("qua tai|di lam|lam them|can doi|vua suc|hoc nhe|ca lam", "Chốt các ca làm cố định trước, rồi để riêng thời gian tự học và làm đồ án. Lịch không trùng giờ vẫn có thể quá tải."),
+    "deadline": ("han nop|gia han|qua han|tre han|sap het han", "Kiểm tra hạn gần nhất trước. Nếu cần gia hạn, hãy gửi yêu cầu sớm và giữ mã tiếp nhận để theo dõi."),
+    "grades": ("cpa|gpa|cai thien|diem thap", "Khi cân nhắc cải thiện điểm, hãy so mức tăng dự kiến với số tín chỉ và thời gian phải dành cho môn đó."),
+}
+
+
+def reasoning_steps(choice, query, answer):
+    if not choice or not choice.steps or answer.intent in {
+        "GREETING", "OFF_TOPIC_BLOCKED", "PII_BLOCKED", "UNAVAILABLE", "PLAN_RESET", "PLAN_RECALL", "CLARIFY"
+    }:
+        return ""
+    q = d.norm(d.active_request(query))
+    if not re.search(r"\b(?:nen|tu van|uu tien gi|phan van|can nhac|chien luoc|can doi|chon cach nao)\b", q):
+        return ""
+    tips = [STEPS[k][1] for k in dict.fromkeys(choice.steps) if k in STEPS and re.search(STEPS[k][0], q)]
+    tip = choice.consideration.strip()
+    # Only allow a conditional study suggestion, never an extra factual answer.
+    if (tips and tip.startswith("Nếu ") and tip.endswith(".")
+            and re.fullmatch(r"[^\d@<>#:/{}\[\]\n.!?]+\.", tip)
+            and safe_input(tip, None) and not session_v4.prohibited(tip)
+            and not re.search("quy dinh|bat buoc|duoc mien|chac chan|se bi|chuyen khoan|cam ket|nha truong|uth|bao dam", d.norm(tip))
+            and any(re.search(STEPS[k][0], d.norm(tip)) for k in choice.steps if k in STEPS)):
+        return "\n\n" + tip
+    return "\n\n" + "\n".join(tips) if tips else ""
+
+
+def topic_hints(history):
+    # Only transmit coarse topic labels, never previous user/model text.
+    topics = {"fees":"hoc phi|cong no|ngan sach", "plan":"rang buoc|ke hoach|dang ky mon",
+              "grades":"diem|gpa|cpa", "schedule":"lich hoc|thoi khoa bieu",
+              "tasks":"bai tap|elearning", "policy":"quy che|thu tuc|quy dinh"}
+    return [[key for key, pattern in topics.items() if re.search(pattern, d.norm(t["text"]))]
+            for t in history[-10:] if t["role"] == "user"]
+
+
 class Plan(BaseModel):
+    session: session_v4.Analysis | None = None
+    academic: Literal["actual", "term", "estimate", "forecast", "plan", "frame", "other"] = "other"
+    consideration: str = Field(default="", max_length=300)
+    steps: list[str] = Field(default_factory=list, max_length=2)
     model_config = ConfigDict(extra="forbid")
     mode: Literal["chat", "capabilities", "records", "knowledge", "navigate", "local", "clarify"]
     tools: list[Literal["INTRO", "GPA", "CPA", "CREDITS", "DEBT", "CONDUCT", "WEEK", "PROGRESS",
@@ -35,7 +81,15 @@ Không tự tạo số liệu, bỏ ý phủ định. Không yêu cầu hay suy 
 - knowledge cho chính sách, thủ tục hoặc thông tin UTH. search là câu tra cứu ngắn không có dữ liệu cá nhân.
 - local cho ngày giờ, kế hoạch học vụ và phép tính điểm, tín chỉ, học phí trên cổng UTH.
 - clarify khi thiếu dữ kiện. Không tự trả lời thông tin trường hay hồ sơ trong chat.
-Không viết đáp án vào reply. Xưng mình/bạn với sinh viên, em/anh chị với phụ huynh."""
+Không viết đáp án vào reply. Xưng mình/bạn với sinh viên, em/anh chị với phụ huynh.
+Phân tích trước khi chọn công cụ. Tách các ý, phân biệt câu hỏi thật, giả định và sửa ý. Bỏ qua chủ đề cũ khi người dùng đã chuyển ý. Dựa trên recent_topics và preferences khi người dùng nhắc lại.
+Khi hỏi tư vấn, chọn steps tối đa hai hướng xử lý theo thứ tự ưu tiên phù hợp tình huống: budget (ngân sách), prerequisites (tiên quyết), workload (tải học), deadline (hạn), grades (cải thiện điểm). Nếu không cần, bỏ steps.
+Nếu liên quan kế hoạch cá nhân hoặc dự trù, thêm trường session dạng {"tool":"plan","days":"keep","priority":"","budget_phrase":"","focus":"none"}.
+tool: recall (nhớ mới nhất), initial (ban đầu), plan (xếp/đổi lịch), fees (dự toán), compare (đối chiếu nợ), enrollment (đăng ký chính thức), other.
+days: keep, replace, add, remove, clear. priority chỉ mã môn vừa nêu từ courses. budget_phrase trích nguyên văn số tiền mới kèm đơn vị, không lấy số nợ. focus: budget, schedule, course, none.
+Khi có steps, thêm consideration là một lời khuyên ngắn, tự nhiên theo đánh đổi thực tế của câu hỏi, mở đầu bằng "Nếu". Không nêu số, tên, dữ kiện, quy chế hay cam kết. Chỉ tư vấn cách cân nhắc học vụ, không làm hộ.
+Với học vụ, thêm academic: actual (môn thực học), term (kỳ hiện tại), estimate (tính tiền), forecast (dự kiến), plan (lập lịch), frame (khung), other.
+Chỉ gửi trường cần thiết. Không cung cấp lời giải, không xuất diễn giải nội bộ."""
 CAP = re.compile(r"\b(?:chuc nang|tinh nang|kha nang|lam duoc (?:nhung )?(?:gi|viec gi)|giup (?:duoc )?(?:minh|em|toi|ich) (?:duoc )?gi|ho tro (?:duoc )?(?:nhung )?gi|co the lam gi|biet lam gi)\b")
 PRIVATE = re.compile(r"@|https?://|www\.|(?:\d[\s./-]*){6}|[a-z0-9_-]{30,}|\b(?:token|password|mat khau|otp|api key|cccd|cmnd|so dien thoai|email|dia chi nha|toi ten|ten toi la|nguyen van|tran thi|le hoang)\b", re.I)
 
@@ -101,15 +155,22 @@ def memory(history, student):
     return next(iter(codes)) if len(codes) == 1 else None
 
 
-async def plan(query, role, student, course):
+async def plan(query, role, student, course, history=(), token=None):
     if not ai.is_ai_available() or not safe_input(query, student):
         return None
     data = {"question": query, "role": role,
             "has_course_reference": bool(course), "views": list(nav.VIEWS) if role == "student" else [],
             "abilities": list(abilities(role)), "today": d.now_vn().date().isoformat()}
+    data["recent_topics"] = topic_hints(history)
+    catalog = session_v4.ac.snapshot(student) if student and (token or re.search("uu tien|dang ky|rang buoc", d.norm(query))) else None
+    if token:
+        state = session_v4.restore(token, role, student, [], catalog)
+        data["preferences"] = state.current.model_dump(exclude_defaults=True)
+    if catalog and re.search("uu tien|muon hoc mon|bat buoc chon", d.norm(query)):
+        data["courses"] = {c["code"]: c["name"] for c in catalog["offers"]}
     try:
         # Keep provider metadata in this request's context (wait_for creates a child task).
-        async with asyncio.timeout(13):
+        async with asyncio.timeout(17):
             raw = await ai.generate_response(
                 json.dumps(data, ensure_ascii=False), system_instruction=GUIDE, role=role,
                 use_cache=False, temperature=0.15, max_tokens=800)
@@ -345,7 +406,7 @@ def portal_questions(q, role, student, kb):
     return None
 
 
-async def respond(query, history, role, student, kb, public_reply, config):
+async def respond(query, history, role, student, kb, public_reply, config, *, first_pass=None):
     from backend.app.services import conversation_help
     q = " ".join(d.norm(d.active_request(query)).split())
     previous = next((d.norm(t["text"]) for t in reversed(history) if t["role"] == "user"), "")
@@ -364,7 +425,7 @@ async def respond(query, history, role, student, kb, public_reply, config):
     turn = resolve(query, history, role, student, kb)
     if turn:
         return turn, None, "UTH Dialogue"
-    academic = await academic_dialogue.respond(query, history, role, student)
+    academic = await academic_dialogue.respond(query, history, role, student, first_pass=first_pass)
     if academic:
         return academic
     study = conversation_help.study_strategy(query, student)
@@ -405,9 +466,9 @@ async def respond(query, history, role, student, kb, public_reply, config):
         scoped = course_answer(q, course, student, role == "parent")
         if scoped:
             return scoped, None, "UTH Dialogue"
-    choice = await plan(query, role, student, course)
+    choice = first_pass[0] if first_pass is not None else await plan(query, role, student, course, history)
     guide = nav.guide(query, history) if role == "student" else None
-    model = ai.last_model.get() if choice else None
+    model = first_pass[1] if first_pass is not None else ai.last_model.get() if choice else None
     engine = f"UTH Agent / {model}" if choice else "UTH Dialogue"
     portal = contextual_facts(query, q, history, role, student, kb) or portal_questions(q, role, student, kb)
     if portal:

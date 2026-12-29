@@ -1869,13 +1869,23 @@ async def _dialogue_result(query, history, role, student, kb, db, client_ip, sta
                 "metadata": {"intent": "OFF_TOPIC_BLOCKED", "engine": "UTH Domain Lock",
                              "latencyMs": duration, "action": None}}}
     from backend.app.services import session_v4
-    result = await session_v4.respond(query, history, role, student, memory)
+    # Authenticate and screen first. Run one shared planner before any shortcut.
+    from backend.app.services import conversation_help
+    # A dedicated advisor already calls the provider with an anonymized decision problem.
+    priority = conversation_help.priorities(dialogue_engine.norm(dialogue_engine.active_request(query)), student, role)
+    choice = None if priority else await agent_v2.plan(
+        query, role, student, agent_v2.memory(history, student), history, memory
+    )
+    planner = agent_v2.ai.last_model.get() if choice else None
+    first_pass = (choice, planner)
+    logging.getLogger("uvicorn.error").info("UTH planner=%s mode=%s", planner or "local", choice.mode if choice else "none")
+    result = await session_v4.respond(query, history, role, student, memory, first_pass=first_pass)
     capsule = None
     if result:
         (planned, planned_guide, engine), capsule = result
     else:
         planned, planned_guide, engine = await agent_v2.respond(
-            query, history, role, student, kb, _public_reply, bot_config)
+            query, history, role, student, kb, _public_reply, bot_config, first_pass=first_pass)
     original_query = query
     query = dialogue_engine.active_request(query)
     guide = portal_navigation.guide(query, history) if student and role == "student" else None
@@ -1895,7 +1905,9 @@ async def _dialogue_result(query, history, role, student, kb, db, client_ip, sta
         answer = Answer("CLARIFY", "Mình đã bỏ qua phần bạn không cần. Bạn nói rõ hơn mục muốn xem nhé.")
     if not answer:
         return None
-    text = dialogue_engine.parent_address(answer.text, original_query, history) if role == "parent" else answer.text
+    text = answer.text + agent_v2.reasoning_steps(choice, original_query, answer)
+    if role == "parent":
+        text = dialogue_engine.parent_address(text, original_query, history)
     reply, changed = sanitize_ai_output(text, role=role, allowed_mssv=(student or {}).get("mssv"))
     duration = int((time.time() - start) * 1000)
     record_audit(db, role, client_ip, query, changed, answer.intent, reply, duration)
@@ -1912,7 +1924,7 @@ async def _dialogue_result(query, history, role, student, kb, db, client_ip, sta
     references = [{"title": "Tài liệu UTH", "question": q} for q in answer.sources]
     return {"success": True, "data": {"reply": reply, "citations": references,
             "mode": "authenticated" if role=="student" else role,
-            "metadata": {**({"memory": capsule} if capsule and not changed else {}),
+            "metadata": {"analysisModel": planner, **({"memory": capsule} if capsule and not changed else {}),
                          "intent": answer.intent, "engine": engine if not changed else "UTH Dialogue",
                          "latencyMs": duration, "action": action}}}
 

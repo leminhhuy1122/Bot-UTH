@@ -77,7 +77,7 @@ async def analyze(query, role, student, session, offers):
         ensure_ascii=False,
     )
     try:
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(17):
             raw = await ai.generate_response(
                 prompt,
                 role=role,
@@ -358,7 +358,7 @@ def schedule(data, s):
     )
 
 
-async def respond(query, history, role, student, token):
+async def respond(query, history, role, student, token, *, first_pass=None):
     q = fold(query)
     if prohibited(query):
         return None
@@ -626,8 +626,14 @@ async def respond(query, history, role, student, token):
         estimate = study_strategy(scenario, student)
         if estimate:
             return reply(estimate.intent, estimate.text, "grades")
-    decision = await analyze(query, role, student, session, offers)
-    model = ai.last_model.get() if decision else ""
+    if first_pass is None:
+        decision = await analyze(query, role, student, session, offers)
+        model = ai.last_model.get() if decision else ""
+    else:
+        choice, model = first_pass
+        decision = choice.session if choice else None
+        if not decision:
+            model = ""
     if duration:
         import math
 

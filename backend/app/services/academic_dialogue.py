@@ -412,7 +412,7 @@ def frame_text(data, q, refs):
     )
 
 
-async def respond(query, history, role, student, kind="", catalog=None):
+async def respond(query, history, role, student, kind="", catalog=None, *, first_pass=None):
     q = norm(query)
     if re.search(
         "chuan dau ra|toeic|ielts|giai thich|khai niem|la gi vay|vi sao|tai sao", q
@@ -571,7 +571,12 @@ async def respond(query, history, role, student, kind="", catalog=None):
             )
         )
     ):
-        goal = await interpret(query, student, role, previous)
+        if first_pass is None:
+            goal = await interpret(query, student, role, previous)
+        elif first_pass[0]:
+            goal = StudyGoal(tool=first_pass[0].academic)
+        else:
+            goal = None
         if (
             goal
             and (

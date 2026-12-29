@@ -263,7 +263,7 @@ async def _request(provider, model, prompt, system, history, temperature, limit)
         body = _build_openai_payload(prompt, system, history, False, limit, temperature)
         body["model"] = model
 
-    async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+    async with httpx.AsyncClient(timeout=12 if provider == "fable" else 10, follow_redirects=False) as client:
         response = await client.post(url, json=body, headers=headers)
         response.raise_for_status()
         data = response.json()
@@ -297,7 +297,7 @@ async def generate_response(
             continue
         for model in models[provider]:
             try:
-                timeout = (8 if provider == "fable" else 5) if i + 1 < len(order) else 10
+                timeout = 12 if provider == "fable" else 5 if i + 1 < len(order) else 10
                 reply, usage = await asyncio.wait_for(
                     _request(provider, model, prompt, system_instruction, history, temperature, max_tokens),
                     timeout=timeout)
