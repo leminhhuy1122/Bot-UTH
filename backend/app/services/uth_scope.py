@@ -17,7 +17,7 @@ WORK = re.compile(
     r"\b(?:dap an|loi giai|giai chi tiet|bai toan|bai van|van nghi luan|nghi luan xa hoi|"
     r"giai (?:ho |giup |dum |cho )?(?:(?:toi|em|minh|tui|t) )?(?:bai|de|cau|toan|he phuong trinh|phuong trinh)|"
     r"(?:viet|lam|soan|tao|hoan thanh|trinh bay|lap dan y|giai|tom tat|phan tich|tra loi|chon|dich|sua|cham) "
-    r"(?:(?:giup|ho|dum|cho|minh|toi|em|tui|chau|bac|anh|chi|mot|1|cai|phan|luon|bang|thu|lai|tron bo|toan bo|tat ca|het) ){0,6}"
+    r"(?:(?:giup|ho|dum|cho|minh|toi|em|tui|chau|bac|anh|chi|mot|1|cai|phan|luon|bang|thu|lai|san|tron bo|toan bo|tat ca|het) ){0,6}"
     r"(?:bai (?:tap|nay|so|luan|lab|bao cao|thuyet trinh|tieu luan|tho|van|thi)|do an|tieu luan|van mau|tho|truyen|"
     r"bao cao|luan van|khoa luan|doan van|cau (?:hoi|so|\d+)|de thi|trac nghiem|phuong an dung|code|ham|script|email|doan email)|"
     r"(?:giai|lam|viet|soan) (?:bai|de|cau|van|toan) (?:nay|giup|ho|dum|cho|so|\d+)|"
@@ -105,6 +105,12 @@ def integrity_question(text):
 
 def prohibited(text):
     q = fold(text)
+    # Ignore a declined task only when a fresh request follows. Still scan the entire new request.
+    q = re.sub(
+        r"\bkhong (?:nho|can) (?:viet|lam|giai) (?:ho|giup)(?: bai tap)? nua"
+        r"(?: (?:minh|em|toi) (?:se )?tu (?:viet|lam) (?:bao cao|bai tap))? (?=quay lai\b)",
+        "", q,
+    )
     # A user may explicitly withdraw the previous request before asking about the portal.
     # Evaluate the rest independently, including any new homework request.
     q = re.sub(

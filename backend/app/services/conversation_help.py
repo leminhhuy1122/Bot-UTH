@@ -152,7 +152,8 @@ def deadline_help(query, q, student, role, previous, kb):
             reply=late.text+"\n"+reply
             sources=tuple(dict.fromkeys(sources+late.sources))
     if student and role == "student":
-        reply = funding_options(query, q, student) + reply
+        if not re.search(r"chua (?:xoay|gom|kiem) du", q):
+            reply = funding_options(query, q, student) + reply
         if re.search("bai tap|bai nao|chua nop bai|deadline", q):
             tasks = d.coursework("bai tap chua nop co han som nhat", "", "", student, False)
             if tasks:

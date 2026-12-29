@@ -732,6 +732,9 @@ def detect_off_topic_or_abuse_usage(text: str) -> Tuple[bool, str]:
         return True, OFF_TOPIC_REFUSAL_MESSAGE
 
     # 1. Chặn yêu cầu viết code / debug / giải thích thuật toán / làm hộ bài tập (kể cả khi nhắc Lab/Java/SQL)
+    # Only drop an explicit withdrawal, still check the new request below.
+    cleaned = re.sub(r"\bkhông nhờ (?:giải|viết|làm) hộ bài tập nữa[.,! ]+(?=quay lại\b)", "", cleaned, flags=re.I)
+    norm = re.sub(r"\bkhong nho (?:giai|viet|lam) ho bai tap nua[.,! ]+(?=quay lai\b)", "", norm)
     if not integrity_question(cleaned) and any(p.search(cleaned) or p.search(norm) for p in _CODING_ABUSE_COMPILED):
         return True, OFF_TOPIC_REFUSAL_MESSAGE
 

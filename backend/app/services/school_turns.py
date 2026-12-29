@@ -12,12 +12,16 @@ from .week_plan import LABEL, weekdays
 
 
 def _schedule(q, student):
+    summary = (
+        "gan nhat" in q and "co so" in q and re.search("thu may|thu nao|nhung ngay", q)
+    )
     failed = re.search(r"(?:mon|hoc phan).{0,20}(?:rot|truot|diem f|chua dat)", q)
     days = weekdays(q)
     if not ("gan nhat" in q or failed and re.search("thoi khoa bieu|lich hoc", q)):
         return
     if not (
         failed
+        or summary
         or days
         and re.search("mon gi|mon nao|ai day|phong nao|lich hoc|thoi khoa bieu", q)
     ):
@@ -135,6 +139,7 @@ def _degree_progress(q, student, role):
     acc, total = student["accumulatedCredits"], student["requiredCredits"]
     if (
         re.search("phan tram", q)
+        and not re.search(r"\d+ *(?:tin|tc)", q)
         and re.search("tich luy|tien do|hoan thanh", q)
         and re.search("tin chi|chuong trinh|khoa hoc", q)
         and not re.search("hoc phi|hoc bong|diem|cpa", q)
@@ -150,7 +155,7 @@ def _degree_progress(q, student, role):
         extra
         and re.search("neu|gia su|them", q)
         and re.search(
-            "con thieu|con (?:lai )?(?:bao nhieu|may)|du (?:de |tin)|tich luy duoc bao nhieu",
+            "con thieu|con (?:lai )?(?:bao nhieu|may)|du (?:de |tin)|tich luy duoc bao nhieu|phan tram",
             q,
         )
         and not re.search(
@@ -159,6 +164,7 @@ def _degree_progress(q, student, role):
     ):
         n = int(extra[1])
         gap = total - acc - n
+        percent = f" ({(acc + n) * 100 / total:.1f}%)" if "phan tram" in q else ""
         result = (
             f"còn thiếu **{gap:g} tín chỉ**"
             if gap > 0
@@ -166,12 +172,17 @@ def _degree_progress(q, student, role):
         )
         return d.Answer(
             "CREDITS",
-            f"Nếu đạt thêm {n} tín chỉ mới được tính vào chương trình, tổng sẽ là **{acc + n:g}/{total:g} tín chỉ**, {result}.",
+            f"Nếu đạt thêm {n} tín chỉ mới được tính vào chương trình, tổng sẽ là **{acc + n:g}/{total:g} tín chỉ**{percent}, {result}.",
         )
 
 
 def resolve(query, history, role, student, kb):
-    q = fold(d.active_request(query))
+    q = fold(d.active_request(query).replace("%", " phần trăm "))
+    from .academic_followups import resolve_academic
+
+    decision = resolve_academic(query, q, history, role, student, kb)
+    if decision:
+        return decision
     if re.search(r"rut (?:bot |huy )?(?:hoc phan|mon hoc|mon da dang ky)", q):
         for item in kb:
             if "rut hoc phan da dang ky" in fold(item.get("question") or ""):
