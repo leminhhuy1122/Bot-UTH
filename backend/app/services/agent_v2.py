@@ -353,6 +353,10 @@ async def respond(query, history, role, student, kb, public_reply, config):
         return d.Answer("POLICY", "Mình chưa xác minh được nội quy phòng thi áp dụng cho kỳ thi của bạn. Bạn xem thông báo của học phần trên Elearning hoặc hỏi Phòng Đào tạo trước ngày thi để xác nhận giấy tờ cần mang, giờ có mặt và vật dụng được phép sử dụng."), None, "UTH Dialogue"
     if uth_scope.integrity_question(query):
         return d.Answer("POLICY", "Bạn nên xem yêu cầu của bài trên Elearning và hỏi giảng viên về phần được phép dùng AI hoặc làm chung. Nếu có dùng nguồn tham khảo, hãy ghi rõ nguồn và phần bạn tự thực hiện. Mình chưa có căn cứ để kết luận trường hợp cụ thể này có vi phạm hay áp dụng mức kỷ luật nào."), None, "UTH Dialogue"
+    from .school_turns import resolve
+    turn = resolve(query, history, role, student, kb)
+    if turn:
+        return turn, None, "UTH Dialogue"
     academic = await academic_dialogue.respond(query, history, role, student)
     if academic:
         return academic
@@ -364,6 +368,10 @@ async def respond(query, history, role, student, kb, public_reply, config):
         return weekend, None, "UTH Dialogue"
     deadlines = conversation_help.deadline_help(query, q, student, role, previous, kb)
     if deadlines:
+        if "chuyen khoan" in q and re.search("so tai khoan|cu phap|stk",q):
+            transfer = portal_questions("chuyen khoan hoc phi cu phap",role,student,kb)
+            if transfer:
+                deadlines = d.Answer("TUITION_EXTENSION", transfer.text + "\n\n" + deadlines.text, deadlines.sources)
         if re.search("phong cong tac sinh vien|ctsv", q) and re.search("phong nao|goi so|dien thoai|lien he|so may", q):
             contact = portal_questions("lien he phong ctsv", role, student, kb)
             if contact:
@@ -380,6 +388,16 @@ async def respond(query, history, role, student, kb, public_reply, config):
         text, target, engine = await conversation_help.advise(priority, q, safe_input)
         return d.Answer("PRIORITIES", text), (text, nav.action(target)), engine
     course = memory(history, student)
+    if course and re.search(r"\bmon (?:do|nay|ay)\b",q) and re.search(r"\b(?:ai day|day boi ai|phong nao|hoc o dau|giang vien nao)\b",q) and not re.search("dien thoai|email|sdt|diem|bai tap|lien he|tuan sau|tuan truoc",q):
+        if not d._match_subject(re.sub(r"\bmon (?:do|nay|ay)\b","",q),student.get("coursesDetail") or [],"name","code"):
+            rows,notice=d.week_rows(student.get("schedule") or [],d.now_vn().date(),q)
+            sessions=[f"{r['course']} ({course}) · {d.LABEL.get(r['day'],r['day'])} {r['time']} · {r['room']} · {r['campus']} · {r['lecturer']}" for r in rows if r.get("courseCode")==course]
+            if sessions:
+                return d.Answer("SCHEDULE",notice+"\n".join(sessions)),None,"UTH Dialogue"
+    if course and re.search(r"\b(?:mon (?:do|ay|nay)|giua ky|cuoi ky)\b",q) and not re.search("hoc phi|thu tuc|quy che|quy dinh|cach tinh|lien he|dien thoai|email|sdt|dang ky|hoc lai|bam|vao muc|o dau",q):
+        scoped = course_answer(q, course, student, role == "parent")
+        if scoped:
+            return scoped, None, "UTH Dialogue"
     choice = await plan(query, role, student, course)
     guide = nav.guide(query, history) if role == "student" else None
     model = ai.last_model.get() if choice else None

@@ -1,0 +1,310 @@
+"""Resolve high-confidence portal requests before the probabilistic classifier."""
+
+import re
+from datetime import date
+
+from . import dialogue as d
+from .academic import CLC_RATE, STANDARD_RATE
+from .curated_knowledge import campus_answer
+from .uth_scope import fold
+from .week_plan import LABEL, weekdays
+
+
+def _schedule(q, student):
+    failed = re.search(r"(?:mon|hoc phan).{0,20}(?:rot|truot|diem f|chua dat)", q)
+    days = weekdays(q)
+    if not ("gan nhat" in q or failed and re.search("thoi khoa bieu|lich hoc", q)):
+        return
+    if not (
+        failed
+        or days
+        and re.search("mon gi|mon nao|ai day|phong nao|lich hoc|thoi khoa bieu", q)
+    ):
+        return
+    rows = student.get("schedule") or []
+    if failed:
+        codes = {
+            c["code"]
+            for c in student.get("coursesDetail", [])
+            if c.get("scoreLetter") == "F" or c.get("status") == "Chưa đạt"
+        }
+        rows = [r for r in rows if r.get("courseCode") in codes]
+    if days:
+        rows = [r for r in rows if r.get("day") in days]
+    dated = []
+    for r in rows:
+        try:
+            dated.append((date.fromisoformat(r["date"]), r))
+        except (KeyError, TypeError, ValueError):
+            continue
+    if not dated:
+        return d.Answer("SCHEDULE", "Chưa thấy buổi học phù hợp trong lịch hiện có.")
+    today = d.now_vn().date()
+    nearest = min((day for day, _ in dated), key=lambda day: abs((day - today).days))
+    lines = [
+        f"{LABEL.get(r['day'], r['day'])} {day:%d/%m/%Y} · {r['course']} ({r.get('courseCode', '')}) · {r['time']} · {r['room']} · {r['campus']} · {r['lecturer']}"
+        for day, r in sorted(dated, key=lambda pair: pair[0])
+        if nearest.isocalendar()[:2] == day.isocalendar()[:2]
+    ]
+    return d.Answer(
+        "SCHEDULE", "Theo tuần gần nhất có dữ liệu phù hợp:\n" + "\n".join(lines)
+    )
+
+
+def _public_policy(q, kb):
+    """Select an exact public document for an administrative procedure."""
+    if (
+        "nhap hoc" in q
+        and re.search("trung tuyen|thu tuc|quy trinh|tan sinh vien", q)
+        and "nhap hoc lai" not in q
+    ):
+        marker = "quy trinh nhap hoc chinh thuc"
+    elif "phuc khao" in q and re.search("thu tuc|lam sao|quy trinh|xin|o dau|cach", q):
+        marker = "don xin phuc khao"
+    elif (
+        re.search("toeic|ielts", q)
+        and re.search("xet mien|chuan dau ra", q)
+        and re.search("ho so|nop o dau|nop tai dau", q)
+        and "hoc phi" not in q
+    ):
+        marker = "chung chi toeic"
+    else:
+        return
+    for item in kb:
+        text = item.get("answer") or ""
+        if marker in fold(text):
+            return d.Answer(
+                "POLICY",
+                "Theo tài liệu trên cổng UTH Demo:\n" + text,
+                (item["question"],),
+            )
+
+
+def resolve(query, history, role, student, kb):
+    q = fold(d.active_request(query))
+    policy = _public_policy(q, kb)
+    if policy:
+        return policy
+    if (
+        re.search("mon the chat|giao duc the chat|the chat nao", q)
+        and re.search("mon nao|mon gi|boi|vovinam|nhung mon", q)
+        and not re.search("gpa|hoc phi|mien |dang ky", q)
+    ):
+        from .curated_knowledge import find_curated_answer
+
+        info = find_curated_answer("các môn giáo dục thể chất")
+        if info and info.get("tc_id") == "TC14":
+            return d.Answer("CURRICULUM", info["reply"])
+    if (
+        "hoc phi" in q
+        and "tin chi" in q
+        and "dai tra" in q
+        and re.search("chat luong cao|clc", q)
+        and "tieng anh" in q
+        and not re.search("mien|giam|hoc bong", q)
+    ):
+        from .curated_knowledge import find_curated_answer
+
+        info = find_curated_answer("mức học phí trường UTH")
+        if info:
+            return d.Answer(
+                "TUITION",
+                "Theo đơn giá tham khảo của bản demo:\n"
+                + info["reply"].split("2. **")[0].strip(),
+            )
+
+    prev = next((fold(t["text"]) for t in reversed(history) if t["role"] == "user"), "")
+    last = next(
+        (fold(t["text"]) for t in reversed(history) if t["role"] == "model"), ""
+    )
+    if re.fullmatch(
+        r"(?:ok |da )?cam on .{0,40}(?:luc nao|khi nao|lan sau|hom khac).{0,35}(?:hoi tiep|hoi sau|nho tiep|hoi lai)",
+        q,
+    ):
+        return d.Answer("GREETING", "Rất vui được hỗ trợ, hẹn gặp lại nhé!")
+    if re.fullmatch(
+        r"(?:ok |da |vang )?(?:em |bac |minh )?cam on(?: (?:anh|chi|chau|ban|bot|em|da|giai dap|bac|minh|hieu|roi|nha|nhe|a|nhieu|lam|tu van|ho tro))*",
+        q,
+    ):
+        return d.Answer(
+            "GREETING",
+            "Cháu rất vui được hỗ trợ gia đình ạ!"
+            if role == "parent"
+            else "Không có gì, khi cần cứ hỏi mình nhé!",
+        )
+    if (
+        re.search(r"phuc khao", q)
+        and re.search("thu tuc|lam sao|quy trinh|xin|o dau|cach", q)
+        and not re.search("le phi|mat bao|bao nhieu ngay", q)
+    ):
+        return d.Answer(
+            "SERVICE",
+            "Để đề nghị phúc khảo, bạn kiểm tra thông báo của đợt thi và hỏi **Phòng Đào tạo** về hạn nhận đơn, lệ phí và nơi nộp. Chuẩn bị mã sinh viên, mã học phần, lớp thi và điểm cần xem lại. Bạn có thể gửi yêu cầu hướng dẫn tại https://support.ut.edu.vn và lưu mã tiếp nhận. Mình chưa có hạn nộp cụ thể của đợt thi này.",
+        )
+    if (
+        "qua han" in q
+        and re.search("lien he|hoi ai|bao ai", q)
+        and re.search(
+            "elearning|nop bai|bai tap|bai (?:bi )?qua han|bai nao.*nop", q + " " + prev
+        )
+        and "hoc phi" not in q
+    ):
+        return d.Answer(
+            "ASSIGNMENTS",
+            "Hãy liên hệ **giảng viên phụ trách học phần** trước để hỏi có được nộp muộn hay mở lại bài trên Elearning không. Gửi kèm tên bài, mã lớp và ảnh lỗi nếu có. Nếu gặp lỗi kỹ thuật, gửi phiếu tại https://support.ut.edu.vn.",
+        )
+    if (
+        role == "parent"
+        and re.search("xem|tra cuu|mo", q)
+        and "bang diem" in q
+        and re.search("cong phu huynh|bam|vao dau|huong dan", q)
+    ):
+        text = "Trên **Cổng phụ huynh**, chọn **Tra cứu kết quả học tập → Bảng Điểm Chi Tiết**, sau đó chọn học kỳ của cháu."
+        if re.search("cong tac sinh vien|ctsv", q) and re.search(
+            "so may|dien thoai|goi", q
+        ):
+            from .agent_v2 import portal_questions
+
+            info = portal_questions("lien he phong ctsv", role, student, [])
+            if info:
+                text += "\n" + info.text
+        return d.Answer("NAVIGATION", text)
+    if (
+        re.search("ho tro (?:truc tuyen|online)|gui (?:phieu|yeu cau) ho tro", q)
+        and re.search("trang nao|link|dia chi|duong dan|web|o dau", q)
+        and not re.search("phong|ctsv|dien thoai|giay|don ", q)
+    ):
+        return d.Answer(
+            "SERVICE",
+            "Vào **Hỗ trợ trực tuyến** tại https://support.ut.edu.vn, chọn loại yêu cầu, điền nội dung rồi gửi phiếu và lưu mã tiếp nhận.",
+        )
+    if re.search(
+        r"(?:may|bao nhieu) co so|co so (?:thu )?(?:nhat|hai|ba)\b", q
+    ) and not re.search(
+        r"chau|dang hoc|nganh|hoc o|hoc tai|hoc co so|hoc phi|lich|ky tuc|thu vien|xe buyt",
+        q,
+    ):
+        address = campus_answer(
+            re.sub(
+                r"co so (?:thu )?(nhat|hai|ba)\b",
+                lambda m: "co so " + {"nhat": "1", "hai": "2", "ba": "3"}[m[1]],
+                q,
+            )
+        )
+        if address:
+            return d.Answer("CAMPUS", address)
+    if not re.search(
+        r"\b(?:mien|giam|hoc bong|no hoc phi|tieng anh|cao hoc|y khoa|duoc hoc|bac si)\b",
+        q,
+    ):
+        # Carry a credit quantity only between consecutive tuition quotations.
+        recent = [fold(t["text"]) for t in history[-4:] if t["role"] == "user"]
+        count = re.search(r"\b(\d{1,2}) *(?:tin chi|tc)\b", q)
+        prior_count = re.search(r"\b(\d{1,2}) *(?:tin chi|tc)\b", prev)
+        scope = " ".join(recent + [q])
+        if (
+            "chenh" in q
+            and "dai tra" in scope
+            and re.search("clc|chat luong cao", scope)
+            and (count or prior_count)
+        ):
+            n = int((count or prior_count)[1])
+            return d.Answer(
+                "TUITION",
+                f"Theo đơn giá demo, {n} TC hệ đại trà là {n * STANDARD_RATE:,} đ, hệ chất lượng cao là {n * CLC_RATE:,} đ. Chênh lệch **{n * (CLC_RATE - STANDARD_RATE):,} đ**, chưa tính phí khác.",
+            )
+        if count and re.search("chon he|he nao", q) and "trieu" in q:
+            n = int(count[1])
+            return d.Answer(
+                "TUITION",
+                f"Nếu ưu tiên tiết kiệm, hãy cân nhắc hệ đại trà. Theo đơn giá demo, {n} TC hệ đại trà khoảng {n * STANDARD_RATE:,} đ, hệ chất lượng cao khoảng {n * CLC_RATE:,} đ, chưa kể phí khác.",
+            )
+        if (
+            count
+            and int(count[1]) > 1
+            and re.search("hoc phi|du tru|tien|tinh lai|doi sang he", q)
+            and re.search("dai tra|chat luong cao|clc", q)
+            and not re.search(
+                r"\b(?:goi y|chon mon|hoan toan|thieu|du khong|so sanh|ngan sach|toi da|duoc phep|bao nhieu ky|co du|bao nhieu mon|hoc lai)\b",
+                q,
+            )
+            and (
+                re.search("tien|bao nhieu|du tru|tinh lai|doi sang he", q)
+                or "hoc phi" in prev
+            )
+            and bool("dai tra" in q) != bool(re.search("chat luong cao|clc", q))
+        ):
+            rate = STANDARD_RATE if "dai tra" in q else CLC_RATE
+            n = int(count[1])
+            text = f"Dự trù theo đơn giá demo: {n} TC × {rate:,} đ = **{n * rate:,} đ**, chưa gồm phí khác."
+            if re.search("chuong trinh khung|tien quyet", q):
+                text += "\nMở **Dịch vụ sinh viên → Chương trình khung** rồi chọn học kỳ để xem môn tiên quyết."
+            return d.Answer("TUITION", text)
+    if role == "guest" and not re.search(
+        r"\b(?:mien|giam|hoc bong|no hoc phi|tieng anh|cao hoc|y khoa|duoc hoc|bac si)\b",
+        q,
+    ):
+        if (
+            "tin chi" in q
+            and "dai tra" in q
+            and not re.search("clc|chat luong cao|hoan toan|dang ky|toi da", q)
+            and re.search("hoc phi|bao nhieu tien|don gia", q)
+        ):
+            return d.Answer(
+                "TUITION",
+                "Đơn giá hệ đại trà trên cổng demo là **515.000 VNĐ/tín chỉ**. Hệ chất lượng cao là **1.120.000 VNĐ/tín chỉ**.",
+            )
+        if "dai tra" in prev and re.fullmatch(
+            r"(?:con )?(?:he )?(?:clc|chat luong cao)(?: thi sao)?(?: a)?", q
+        ):
+            return d.Answer(
+                "TUITION",
+                "Hệ chất lượng cao là **1.120.000 VNĐ/tín chỉ**, cao hơn hệ đại trà **605.000 VNĐ/tín chỉ** theo đơn giá demo.",
+            )
+    if student:
+        if (
+            "hoc he" in q
+            and re.search("he gi|he nao|dai tra|chat luong cao", q)
+            and not re.search("hoc phi|tin chi|tuyen sinh|nen chon|nganh|diem|lop", q)
+        ):
+            return d._reason_about_records(query, q, student, history, role == "parent")
+        if (
+            re.search("con thieu|con phai|con may|can tich luy them", q)
+            and "tin chi" in q
+            and not re.search(
+                r"\d+ *(?:tin chi|tc)|gpa|cpa|hoc phi|ky nua|nam may|khoa may|goi y|du kien|bao nhieu mon|bao nhieu ky|hoc bong|diem ren luyen",
+                q,
+            )
+        ):
+            acc, total = (
+                student.get("accumulatedCredits"),
+                student.get("requiredCredits"),
+            )
+            if acc is not None and total:
+                return d.Answer(
+                    "CREDITS",
+                    f"{'Cháu ' if role == 'parent' else ''}{student['name']} đã tích lũy **{acc:g}/{total:g} tín chỉ**, còn thiếu **{max(0, total - acc):g} tín chỉ** theo chương trình khung.",
+                )
+        if re.search(
+            "vua (?:ke|noi|liet ke)|may mon (?:do|tren)|trong so do", q
+        ) and re.search("(cao|thap) (?:diem )?nhat", q):
+            # History selects only course identifiers, never grades or ownership.
+            codes = set(last.split())
+            courses = [
+                c
+                for c in student.get("coursesDetail", [])
+                if fold(c["code"]) in codes and c.get("score10") is not None
+            ]
+            if courses:
+                best = (max if "cao" in q else min)(c["score10"] for c in courses)
+                return d.Answer(
+                    "GRADES",
+                    "Trong các môn vừa nêu, "
+                    + ", ".join(
+                        f"{c['name']} ({c['code']})"
+                        for c in courses
+                        if c["score10"] == best
+                    )
+                    + f" có điểm {'cao' if 'cao' in q else 'thấp'} nhất, **{best:g}/10**.",
+                )
+        return _schedule(q, student)

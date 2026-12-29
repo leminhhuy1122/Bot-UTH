@@ -20,7 +20,7 @@ def weekdays(q):
     found = {"T" + DAYS.get(d, d) for d in re.findall(DAY, q)}
     if re.search(r"\b(?:chu nhat|cn)\b", q):
         found.add("CN")
-    if "cuoi tuan" in q:
+    if "cuoi tuan" in q and not found.intersection({"T7","CN"}):
         found.update(("T7", "CN"))
     return found
 
@@ -359,6 +359,13 @@ def weekly_answer(q, previous, student, parent, today, session, *, recent=()):
     if clocks:
         if not note and re.search(r"\btuan (sau|toi|truoc)\b", week):
             note = "Tuần trước, " if "tuan truoc" in week else "Tuần sau, "
+        full_days = {code for code in days if "ca ngay " + ("chu nhat" if code == "CN" else "thu " + code[1:]) in q}
+        if full_days and days - full_days:
+            short = _check_window(clocks, days - full_days, [r for r in subset if r["day"] not in full_days], clock_text)
+            for code in sorted(full_days):
+                times = ", ".join(r["time"] for r in subset if r["day"] == code)
+                short += f"\n{LABEL[code]} có lớp lúc {times}." if times else f"\n{LABEL[code]} không có lớp nào trong ngày theo lịch này."
+            return note + short
         return note + _check_window(clocks, days, subset, clock_text)
     if slot:
         if any(not session(r) for r in subset):

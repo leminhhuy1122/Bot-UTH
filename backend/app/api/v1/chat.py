@@ -231,6 +231,8 @@ def verify_and_filter_security(
     # 9. Giữ giới hạn làm bài hộ và viết code.
     is_off_topic, off_topic_msg = detect_off_topic_or_abuse_usage(sanitized)
     if is_off_topic:
+        if role == "parent":
+            off_topic_msg = dialogue_engine.parent_address(off_topic_msg, sanitized, clean_history)
         record_audit(db, role, client_ip, sanitized, False, "OFF_TOPIC_BLOCKED", off_topic_msg, 1.5)
         return {
             "reply": off_topic_msg,
@@ -1859,8 +1861,9 @@ async def _dialogue_result(query, history, role, student, kb, db, client_ip, sta
     from backend.app.services import portal_navigation, agent_v2
     if not uth_scope.allowed(query, history):
         duration = int((time.time() - start) * 1000)
-        record_audit(db, role, client_ip, query, False, "OFF_TOPIC_BLOCKED", OFF_TOPIC_REFUSAL_MESSAGE, duration)
-        return {"success": True, "data": {"reply": OFF_TOPIC_REFUSAL_MESSAGE, "citations": [],
+        refusal = dialogue_engine.parent_address(OFF_TOPIC_REFUSAL_MESSAGE, query, history) if role == "parent" else OFF_TOPIC_REFUSAL_MESSAGE
+        record_audit(db, role, client_ip, query, False, "OFF_TOPIC_BLOCKED", refusal, duration)
+        return {"success": True, "data": {"reply": refusal, "citations": [],
                 "mode": "authenticated" if role == "student" else role,
                 "metadata": {"intent": "OFF_TOPIC_BLOCKED", "engine": "UTH Domain Lock",
                              "latencyMs": duration, "action": None}}}
@@ -1885,7 +1888,8 @@ async def _dialogue_result(query, history, role, student, kb, db, client_ip, sta
         answer = Answer("CLARIFY", "Mình đã bỏ qua phần bạn không cần. Bạn nói rõ hơn mục muốn xem nhé.")
     if not answer:
         return None
-    reply, changed = sanitize_ai_output(answer.text, role=role, allowed_mssv=(student or {}).get("mssv"))
+    text = dialogue_engine.parent_address(answer.text, original_query, history) if role == "parent" else answer.text
+    reply, changed = sanitize_ai_output(text, role=role, allowed_mssv=(student or {}).get("mssv"))
     duration = int((time.time() - start) * 1000)
     record_audit(db, role, client_ip, query, changed, answer.intent, reply, duration)
     action_key = {"ASSIGNMENTS":"bài tập", "SCHEDULE":"lịch học", "TUITION":"học phí",

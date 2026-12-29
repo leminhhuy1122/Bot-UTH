@@ -17,7 +17,7 @@ WORK = re.compile(
     r"\b(?:dap an|loi giai|giai chi tiet|bai toan|bai van|van nghi luan|nghi luan xa hoi|"
     r"giai (?:ho |giup |dum |cho )?(?:(?:toi|em|minh|tui|t) )?(?:bai|de|cau|toan|he phuong trinh|phuong trinh)|"
     r"(?:viet|lam|soan|tao|hoan thanh|trinh bay|lap dan y|giai|tom tat|phan tich|tra loi|chon|dich|sua|cham) "
-    r"(?:(?:giup|ho|dum|cho|minh|toi|em|tui|mot|1|cai|phan|luon|bang|thu|lai) ){0,6}"
+    r"(?:(?:giup|ho|dum|cho|minh|toi|em|tui|chau|bac|anh|chi|mot|1|cai|phan|luon|bang|thu|lai) ){0,6}"
     r"(?:bai (?:tap|nay|so|luan|lab|bao cao|thuyet trinh|tieu luan|tho|van|thi)|do an|tieu luan|van mau|tho|truyen|"
     r"bao cao|luan van|khoa luan|doan van|cau (?:hoi|so|\d+)|de thi|trac nghiem|phuong an dung|code|ham|script|email|doan email)|"
     r"(?:giai|lam|viet|soan) (?:bai|de|cau|van|toan) (?:nay|giup|ho|dum|cho|so|\d+)|"
@@ -48,7 +48,7 @@ SCHOOL = re.compile(
     r"thu (?:[2-7]|hai|ba|tu|nam|sau|bay)|chu nhat|ranh|trung ca|buoi sang|buoi chieu|buoi toi|"
     r"tkb|lich hoc|lich thi|lich tuan|thoi khoa bieu|buoi hoc|tiet hoc|ca hoc|giang vien|co van|"
     r"deadline|elearning|lms|nop bai|han nop|nop tre|nop muon|dang ky|dkhp|hoc phan|hoc lai|cai thien|"
-    r"phong thi|quy dinh|quy che|noi quy|thu tuc|ky luat|bao luu|phuc khao|hoc vu|hoc luc|tot nghiep|ra truong|"
+    r"qua han|ho tro truc tuyen|gui yeu cau ho tro|phong thi|quy dinh|quy che|noi quy|thu tuc|ky luat|bao luu|phuc khao|hoc vu|hoc luc|tot nghiep|ra truong|"
     r"chuan dau ra|chuyen nganh|nganh hoc|nganh gi|nganh nao|dao tao|chuong trinh khung|ctk|tien quyet|"
     r"gdtc|gdqp|quan su|the chat|hoc bong|mien giam|vay von|bhyt|bhtn|vssid|kham suc khoe|"
     r"giay xac nhan|giay gioi thieu|the sv|the sinh vien|dong phuc|thu vien|gui xe|giu xe|"
@@ -105,6 +105,14 @@ def integrity_question(text):
 
 def prohibited(text):
     q = fold(text)
+    # A user may explicitly withdraw the previous request before asking about the portal.
+    # Evaluate the rest independently, including any new homework request.
+    q = re.sub(
+        r"\bkhong (?:can )?(?:viet|lam|giai) (?:ho|giup)(?: bai thi)?(?: nua| thi thoi)?\b",
+        " ",
+        q,
+    )
+    q = re.sub(r"\b(?:minh|em|toi|chau) tu lam (?:bai )?(?:lab|bai tap|bai van|bai thi|bao cao)(?: do| nay)?\b", " ", q)
     if integrity_question(text):
         return False
     if POLICY.search(q) and not DIRECT.search(q):
@@ -128,7 +136,19 @@ def allowed(text, history):
         )
         if previous and prohibited(previous):
             return False
-    if SCHOOL.search(q) or integrity_question(text):
+    if (
+        SCHOOL.search(q)
+        or integrity_question(text)
+        or (
+            re.search("chenh|doi sang he", q)
+            and history
+            and any(
+                "tin chi" in fold(t["text"])
+                for t in history[-4:]
+                if t["role"] == "user"
+            )
+        )
+    ):
         return True
     if dialogue.social(q) or asks_capabilities(q):
         return True

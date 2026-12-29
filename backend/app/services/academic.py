@@ -115,6 +115,10 @@ def seed_catalogue():
     return result
 
 
+STANDARD_RATE = 515000
+CLC_RATE = 1120000
+
+
 def snapshot(s, day=None, catalog=None):
     from backend.app.services.dialogue import now_vn
 
@@ -128,7 +132,7 @@ def snapshot(s, day=None, catalog=None):
     dates = calendar(year)
     window = next(t for t in dates if t["term"] == upcoming)
     idx = spec["index"]
-    price = 1120000 if "chat luong cao" in clean(s.get("trainingType", "")) else 515000
+    price = CLC_RATE if "chat luong cao" in clean(s.get("trainingType", "")) else STANDARD_RATE
     total = int(s.get("requiredCredits") or 145)
     records = {}
     for term in reversed(s.get("semestersGrades") or []):

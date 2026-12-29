@@ -29,6 +29,26 @@ MONEY = (
 )
 
 
+def parent_address(text, query, history):
+    """Adapt direct address without changing names, third-person facts or quoted records."""
+    turns = [query] + [t["text"] for t in reversed(history) if t["role"]=="user"]
+    title = "anh chị"
+    for turn in turns:
+        m = re.search(r"\b(bác|cô|chú|anh|chị) (?:là phụ huynh|muốn|hỏi|nhờ|hiểu|cảm ơn|có|đã|xin|gom|tính|chuyển khoản|mới|sửa|đang)\b",turn.lower())
+        if m:
+            title = m[1]
+            break
+    def repl(match):
+        return title.capitalize() if match[0][0].isupper() else title
+    return re.sub(r"\b(?:[Aa]nh[ /]chị|[Bb]ạn(?= (?:cũng có thể|có thể|nên|còn|dư|thiếu|đủ|vừa đủ|muốn|mở|vào|thử|giữ|hỏi|kiểm tra|hãy|vui lòng|liên hệ|đăng nhập|cần|gửi|cho mình)))\b",repl,text)
+
+
+def normalize_budget(text):
+    """Keep amount parsing consistent in payment, debt and registration tools."""
+    return re.sub(r"(?<![\d.,])(\d+)\s*(triệu|trieu|tr|củ)\s*(?:rưỡi|ruoi)\b",
+                  r"\1,5 \2", text, flags=re.I)
+
+
 def norm(text):
     text = re.sub(r"[^\w\s]", " ", remove_accents(text.lower()))
     return normalize_student_slang(text)
@@ -1819,7 +1839,7 @@ def _reason_about_records(raw, q, student, history, parent):
     if parent and re.search("huong dan|cach xem|lam sao", q) and "xem diem" in q and "mon" not in q:
         return Answer("GPA", f"Anh chị mở Cổng phụ huynh, chọn Tra cứu kết quả học tập rồi mở Bảng Điểm Chi Tiết và chọn học kỳ. GPA học kỳ của cháu hiện là **{student['gpa4']}/4.00**, CPA tích lũy là **{student['cpa4']}/4.00**.")
     if "hoc phi" in q and re.search(r"\bdu (?:khong|chua|chu)\b|thieu bao nhieu", q):
-        amount = re.search(r"\b(\d{1,4}(?:[.,]\d{1,3})?)\s*(triệu|trieu|tr|nghìn|nghin|k)\b", raw.lower())
+        amount = re.search(r"\b(\d{1,4}(?:[.,]\d{1,3})?)\s*(triệu|trieu|tr|nghìn|nghin|k)\b", normalize_budget(raw).lower())
         if amount and student.get("debtAmount") is not None:
             scale = 1000000 if amount[2].startswith("tr") else 1000
             wallet = round(float(amount[1].replace(",", ".")) * scale)

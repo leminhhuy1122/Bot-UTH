@@ -99,6 +99,7 @@ def weekend_summary(query, student, role):
 def funding_options(query, q, student):
     """Use a stated budget only, never assume every amount mentioned is cash."""
     debt = student.get("debtAmount")
+    query = d.normalize_budget(query)
     amounts = list(re.finditer(r"\b(\d{1,3}(?:[.,]\d{1,3})?)\s*(triệu|trieu|tr)\b", query.lower()))
     if not debt or not amounts:
         return ""
@@ -145,6 +146,11 @@ def deadline_help(query, q, student, role, previous, kb):
              "**Phòng Công tác sinh viên** hoặc **Phòng Đào tạo** để được xem xét. "
              "Nên gửi trước hạn, nêu lý do, số tiền có thể đóng và ngày dự kiến thanh toán phần còn lại. "
              "Hãy xin xác nhận về thời hạn mới và quyền truy cập cổng. Nộp đơn chưa có nghĩa là đã được duyệt.")
+    if re.search("khoa cong|khoa portal|huy lop|hau qua|xu ly",q):
+        late = d._focused_facts("hoc phi qua han hau qua",student,kb,role=="parent")
+        if late:
+            reply=late.text+"\n"+reply
+            sources=tuple(dict.fromkeys(sources+late.sources))
     if student and role == "student":
         reply = funding_options(query, q, student) + reply
         if re.search("bai tap|bai nao|chua nop bai|deadline", q):

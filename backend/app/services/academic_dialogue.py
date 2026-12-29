@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import dialogue as d
 from . import gemini_ai as ai
 from . import portal_navigation as nav
-from .academic import clean, recommend, snapshot
+from .academic import CLC_RATE, STANDARD_RATE, recommend, snapshot
 
 LABEL = "Mô phỏng học vụ · UTH Demo"
 PLAN = r"\b(?:ky|hk) (?:sau|toi|ke tiep|tiep theo)|(?:goi y|tu van|nen|can|muon|chon|xep|lap ke hoach).{0,32}(?:dang ky|dk |chon mon|hoc mon|tin chi|lich hoc)|mon (?:du kien|sap hoc|dang mo|se hoc|can dang ky|nen dang ky|con phai hoc)|hoc vu ky toi"
@@ -21,7 +21,9 @@ FOLLOW = r"trieu|\d+ ?tr\b|ngan sach|thu [2-7]|buoi |di lam|doi sang|thay |mon (
 
 
 def norm(x):
-    return re.sub(r"\bki\b", "ky", " ".join(clean(x).split()))
+    from .uth_scope import fold
+
+    return re.sub(r"\bki\b", "ky", fold(x))
 
 
 def classify(q):
@@ -61,7 +63,7 @@ def classify(q):
     if (
         re.search(r"\b(?:[2-9]|1[0-9]|2[0-9]) *(?:tin chi|\btc\b)", q)
         and re.search(
-            "bao nhieu tien|tinh hoc phi|het bao nhieu|hoc phi bao nhieu|bao nhieu hoc phi|can chuan bi",
+            "bao nhieu tien|tinh hoc phi|het bao nhieu|hoc phi (?:du kien )?(?:la )?bao nhieu|bao nhieu hoc phi|can chuan bi",
             q,
         )
         and not re.search("no|con thieu", q)
@@ -99,6 +101,7 @@ def prefs(texts):
     limit, target, avoid, periods = None, 15, set(), set()
     busy = set()
     for raw in texts:
+        raw = d.normalize_budget(raw)
         q = norm(raw)
         money = re.search(
             r"(\d{1,3})(?:[,.](\d+))?\s*(?:triệu|trieu|tr\b|tr(?=\d)|củ)(\d*)",
@@ -429,6 +432,23 @@ async def respond(query, history, role, student, kind="", catalog=None):
             "UTH V3 · Dịch vụ",
         )
     local = classify(q)
+    prior = next(
+        (norm(t["text"]) for t in reversed(history) if t["role"] == "user"), ""
+    )
+    if (
+        not local
+        and classify(prior) == "estimate"
+        and re.search(r"\b\d+ *(?:tin chi|tc)\b", q)
+        and re.search("tinh lai|doi thanh|nham|van he", q)
+    ):
+        local = "estimate"
+    if (
+        student
+        and re.search("ky do|ky ay|ky nay", q)
+        and re.search("hoc nhung mon|mon nao.*diem so", q)
+        and not re.search("cao nhat|thap nhat|rot|duoi", q)
+    ):
+        local = "actual"
     goal = None
     recent = []
     last = ""
@@ -457,6 +477,7 @@ async def respond(query, history, role, student, kind="", catalog=None):
     if (
         student
         and not kind
+        and local not in ("estimate", "actual")
         and (
             local
             or re.search(
@@ -537,7 +558,19 @@ async def respond(query, history, role, student, kind="", catalog=None):
             )
         elif mode == "estimate":
             tc = re.search(r"(\d+) *(?:tin chi|tc)", q)
-            price = 1120000 if "clc" in q else data["price"]
+            rate_query = (
+                q
+                if re.search("clc|chat luong cao|dai tra|he chuan", q)
+                or classify(prior) != "estimate"
+                else prior
+            )
+            price = (
+                CLC_RATE
+                if re.search("clc|chat luong cao", rate_query)
+                else STANDARD_RATE
+                if re.search("dai tra|he chuan", rate_query)
+                else data["price"]
+            )
             text = (
                 f"Dự trù {tc[1]} TC × {price:,} đ = **{int(tc[1]) * price:,} đ**, chưa gồm phí khác."
                 if tc
@@ -595,6 +628,15 @@ async def respond(query, history, role, student, kind="", catalog=None):
     if mode in ("forecast", "plan"):
         if re.search("rot|truot|chua dat", q):
             text += "\n\n" + d._failed_courses(student, "ky nay" in q).text
+            if "hoc lai" in q and re.search("ton|tien|phi|bao nhieu", q):
+                failed = [
+                    c
+                    for c in student.get("coursesDetail", [])
+                    if c.get("scoreLetter") == "F"
+                ]
+                for c in failed:
+                    if c.get("credits"):
+                        text += f"\nDự trù học lại {c['code']}: {c['credits']:g} TC × {data['price']:,} đ = **{c['credits'] * data['price']:,.0f} đ** nếu áp dụng cùng đơn giá."
         if re.search("co so nao|lich gan nhat", q):
             campuses = list(
                 dict.fromkeys(
@@ -662,8 +704,8 @@ def multi(query, q, s, role, history):
         return d.Answer(intent, text), guide, "UTH V3 · Đối chiếu"
 
     if (
-        "giay xac nhan sinh vien" in q
-        and re.search("vay von|nghia vu|muc nao|vao dau", q)
+        re.search("giay xac nhan (?:sinh vien|sv)|sinh vien.*xin giay xac nhan", q)
+        and re.search("vay von|nghia vu|muc nao|vao dau|ngan hang|thu tuc|o dau", q)
         and not re.search("bao lau|may ngay|thoi gian", q)
     ):
         return result(
@@ -739,19 +781,33 @@ def multi(query, q, s, role, history):
             return result(
                 "Trong danh mục mô phỏng có "
                 + ", ".join(matches)
-                + ". Đây là danh mục của bản demo. Để xác nhận ngành tuyển sinh và chỉ tiêu năm nay, bạn cần đối chiếu thông báo tuyển sinh của UTH.",
+                + ". Đây là danh mục của bản demo. Để xác nhận ngành tuyển sinh và chỉ tiêu năm nay, bạn cần đối chiếu thông báo tuyển sinh của UTH."
+                + (
+                    " Mình chưa thấy ngành Y hoặc Dược trong danh mục này."
+                    if re.search("bac si|y khoa|nganh duoc", q)
+                    else ""
+                ),
                 "PROGRAMS",
             )
     if not s:
         return None
     if (
-        re.search("nganh gi|nganh nao", q)
-        and ("khoa may" in q or ("hoc phi" in q and "no" in q))
-        and not re.search("hoc bong|doi nganh|chuyen nganh|thu tuc", q)
+        re.search("nganh gi|nganh nao|nganh hoc", q)
+        and (
+            re.search("khoa may|khoa nao|lop va khoa|lop khoa", q)
+            or ("hoc phi" in q and "no" in q)
+        )
+        and not re.search("doi nganh|chuyen nganh|thu tuc|dieu kien", q)
     ):
         lines = [
             f"{s['name']} · {s['major']} · Lớp {s['classId']} · Khóa {s['cohort']}"
         ]
+        if "gpa" in q or "cpa" in q:
+            lines.append(
+                f"GPA học kỳ **{s['gpa4']:.2f}/4.00** · CPA tích lũy **{s['cpa4']:.2f}/4.00**."
+            )
+        if "hoc bong" in q:
+            lines.append(d._scholarship(s).text)
         if "co so" in q:
             sites = list(
                 dict.fromkeys(
@@ -812,12 +868,18 @@ def multi(query, q, s, role, history):
         "hoc phi" in q
         and "phi khac" in q
         and not re.search(
-            "gia han|trieu|tong|cong luon|bhyt|hoc bong|lich hoc|email|co so|gpa|cpa", q
+            "gia han|trieu|tong cong|tinh tong|cong luon|hoc bong|lich hoc|email|co so|gpa|cpa",
+            q,
         )
     ):
         return result(
             f"Công nợ học phí của {s['name']}: **{s['debtAmount']:,.0f} VNĐ**.\n"
-            + d._other_fees(s, role == "parent").text,
+            + d._other_fees(s, role == "parent").text
+            + (
+                "\n" + d._failed_courses(s, "hien tai" in q or "ky nay" in q).text
+                if re.search("rot|truot|chua dat", q)
+                else ""
+            ),
             "TUITION",
             "payment",
         )
