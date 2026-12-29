@@ -219,7 +219,9 @@ def update(prior, text, offers, analysis=None):
             if any(w in tail.split() and (len(w) >= 6 or w == "aws")
                    for w in fold(c["name"]).split())
         ]
-        for c in offers:
+        # Explicit names and codes outrank the model even when courses share words.
+        exact = [c for c in offers if fold(c["name"]) in tail or fold(c["code"]) in tail.split()]
+        for c in sorted(exact, key=lambda c: -len(c["name"])) or offers:
             name = fold(c["name"])
             if (
                 aliases == [c["code"]]

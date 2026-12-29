@@ -167,6 +167,15 @@ async def test():
     assert "Mình" not in refusal and "Cháu" in refusal and "Bố" in refusal, refusal
     assert not allowed("Cháu viết sẵn giùm bố một bức thư xin thực tập để chép gửi", [])
     assert not await v.respond("Ngoài học phí ra, giá ký túc xá UTH bao nhiêu?", history, "guest", None, t)
+    offers = [
+        {"code": "C1", "name": "Hệ thống phần mềm Cảng thông minh TOS"},
+        {"code": "C2", "name": "Tiếng Anh chuyên ngành Cảng & Vận tải biển"},
+    ]
+    revised_plan = v.update(
+        v.Settings(priority="C1"), "Đổi ưu tiên sang môn Tiếng Anh chuyên ngành Cảng & Vận tải biển thôi!",
+        offers, v.Analysis(tool="plan", priority="C1"),
+    )
+    assert revised_plan.priority == "C2", revised_plan
     _, revision = await call(
         "Lên kế hoạch đăng ký 12 tín chỉ kỳ sau, ngân sách 14 triệu, tránh thứ 2, ưu tiên Microservices"
     )
