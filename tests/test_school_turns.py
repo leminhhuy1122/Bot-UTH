@@ -9,6 +9,19 @@ from backend.app.services import dialogue
 from tests.chat_sessions import authenticated_client
 
 sessions = [
+    ("grad_guest", "guest", [
+        ("Tôi cần học bao nhiêu tín chỉ để ra trường", "đăng nhập !56/145 !HK2"),
+    ]),
+    ("grad_parent", "parent", [
+        ("Cháu cần học mấy tín chỉ nữa để ra trường?", "Cháu 56/145 89 !HK2"),
+    ]),
+    ("graduation", "student", [
+        ("Tôi cần học bao nhiêu tín chỉ để ra trường", "56/145 89 !HK2"),
+        ("Gợi ý môn đăng ký kỳ sau cho mình", "HK2"),
+        ("Ra trường cần bao nhiêu TC vậy?", "56/145 89 !HK2"),
+        ("Mình cần tích lũy bao nhiêu tín chỉ để tốt nghiệp?", "56/145 89 !HK2"),
+        ("toi can hoc bao nhieu tin chi de ra truong", "56/145 89 !HK2"),
+    ]),
     (
         "sv",
         "student",

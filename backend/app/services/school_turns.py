@@ -82,6 +82,32 @@ def _public_policy(q, kb):
 
 def resolve(query, history, role, student, kb):
     q = fold(d.active_request(query))
+    # A degree-wide credit target takes precedence over a previous term plan.
+    if (
+        re.search(r"\b(?:ra truong|tot nghiep)\b", q)
+        and re.search(
+            r"\b(?:bao nhieu|may|tong so|con thieu|can du|can them) (?:tin(?: chi)?|tc)\b"
+            r"|\b(?:tin chi|tc) (?:la |can )?bao nhieu\b", q
+        )
+        and not re.search(
+            r"\b(?:moi (?:hoc )?ky|ky sau|ky toi|hoc phi|hoc bong|cpa|gpa|goi y|thuc tap|khoa luan|do an"
+            r"|quy doi|tieng anh|(?:bao nhieu|may) (?:hoc )?ky|dang ky xet|hoc ky doanh nghiep)\b", q
+        )
+    ):
+        if not student:
+            return d.Answer("CREDITS", "Số tín chỉ tốt nghiệp tùy ngành và khóa học. Bạn đăng nhập để mình đối chiếu số đã tích lũy và số còn thiếu theo chương trình của bạn nhé.")
+        acc = student.get("accumulatedCredits")
+        total = student.get("requiredCredits")
+        if acc is None or not total:
+            return d.Answer("CREDITS", "Mình chưa đủ dữ liệu tín chỉ của chương trình để tính phần còn thiếu.")
+        subject = "Cháu" if role == "parent" else "Bạn"
+        gap = total - acc
+        progress = f"cần tích lũy thêm **{gap:g} tín chỉ**" if gap > 0 else "đã đủ số tín chỉ yêu cầu"
+        return d.Answer(
+            "CREDITS",
+            f"{subject} {progress}. Hiện {subject.lower()} đã tích lũy **{acc:g}/{total:g} tín chỉ** theo chương trình khung. "
+            "Khi xét tốt nghiệp, trường còn kiểm tra các học phần bắt buộc và chuẩn đầu ra.",
+        )
     policy = _public_policy(q, kb)
     if policy:
         return policy
