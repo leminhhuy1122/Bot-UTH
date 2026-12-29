@@ -15,7 +15,7 @@ class Plan(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: Literal["chat", "capabilities", "records", "knowledge", "navigate", "local", "clarify"]
     tools: list[Literal["INTRO", "GPA", "CPA", "CREDITS", "DEBT", "CONDUCT", "WEEK", "PROGRESS",
-                        "GRADES", "ASSIGNMENTS", "SCHOLARSHIP", "SCHEDULE", "POLICY", "LEARN", "OPEN", "ADMISSIONS"]] = Field(default_factory=list, max_length=6)
+                        "GRADES", "ASSIGNMENTS", "SCHOLARSHIP", "SCHEDULE", "POLICY", "LEARN", "OPEN", "ADMISSIONS", "CURRENT_TERM", "CURRICULUM", "COURSE_PLAN"]] = Field(default_factory=list, max_length=6)
     target: str = Field(default="", max_length=30)
     reply: str = Field(default="", max_length=1800)
     search: str = Field(default="", max_length=140)
@@ -30,6 +30,7 @@ trong reply bằng tiếng Việt tự nhiên 2-4 câu theo ý hiện tại, dù
 tính đúng đắn, không bịa dữ kiện thời gian thực. Khi đơn giản hóa, giữ đúng điều kiện và quan hệ
 giữa các đại lượng. Ví dụ khi vật nổi cân bằng, lực đẩy bằng trọng lượng chứ không lớn hơn. Không viết mã, làm hộ bài, đưa liên kết.
 - records cho hồ sơ, lịch, điểm, bài tập, học phí của người dùng. Chọn đủ tools theo thứ tự:
+CURRENT_TERM học kỳ hiện tại, CURRICULUM danh sách môn theo khung, COURSE_PLAN gợi ý môn cho kỳ tới theo điều kiện. Không chọn ba công cụ này cho câu mở trang, hỏi thủ tục đăng ký, lịch tuần, điểm hay quy chế chung.
 INTRO hồ sơ, GPA, CPA, CREDITS tín chỉ, CONDUCT rèn luyện, DEBT công nợ, WEEK lịch tuần,
 PROGRESS đánh giá chung tình hình học tập, SCHEDULE lịch cụ thể, GRADES điểm môn, ASSIGNMENTS bài tập, SCHOLARSHIP học bổng.
 Không tự tạo số liệu, bỏ ý phủ định. Không yêu cầu hay suy đoán định danh.
@@ -73,6 +74,8 @@ def capabilities(role, choice=None):
 
 
 def asks_capabilities(q):
+    if re.search(r"van don|bill of lading|chuc nang cua (?:mot|may|he dieu hanh)",q):
+        return False
     if re.search(r"hoi (?:ban|bot) (?:nhung )?thong tin gi|tro ly .*ho tro .*xem duoc nhung gi", q):
         return True
     if re.search(r"gioi thieu (?:ve )?(?:tro ly ao|bot|chatbot)", q) and not re.search(r"du an|he thong|kieu kien truc", q):
@@ -353,6 +356,10 @@ async def respond(query, history, role, student, kb, public_reply, config):
     from backend.app.services import conversation_help
     q = " ".join(d.norm(d.active_request(query)).split())
     previous = next((d.norm(t["text"]) for t in reversed(history) if t["role"] == "user"), "")
+    from . import academic_dialogue
+    academic = await academic_dialogue.respond(query, history, role, student)
+    if academic:
+        return academic
     study = conversation_help.study_strategy(query, student)
     if study:
         return study, None, "UTH Dialogue"
@@ -367,7 +374,7 @@ async def respond(query, history, role, student, kb, public_reply, config):
                 deadlines = d.Answer("TUITION_EXTENSION", contact.text + "\n\n" + deadlines.text, deadlines.sources)
         guide = (deadlines.text, nav.action("service")) if role == "student" else None
         return deadlines, guide, "UTH Dialogue"
-    if (role == "student" and student and "hoc phi" in q and re.search("bhyt|bao hiem y te", q)
+    if (role == "student" and student and "hoc phi" in q and re.search("bhyt|bao hiem y te|phi khac", q)
             and re.search(r"\b(?:du|thieu|con lai|tinh ca)\b", q)):
         breakdown = conversation_help.funding_options(query, q, student).strip()
         if breakdown:
@@ -387,7 +394,7 @@ async def respond(query, history, role, student, kb, public_reply, config):
     portal = contextual_facts(query, q, history, role, student, kb) or portal_questions(q, role, student, kb)
     if portal:
         return portal, None, engine
-    if asks_capabilities(q) or (choice and choice.mode == "capabilities" and not re.search(r"admin|playground|phan he|phong ban", q)):
+    if asks_capabilities(q) or (not re.search("van don|bill of lading",q) and choice and choice.mode == "capabilities" and not re.search(r"admin|playground|phan he|phong ban", q)):
         return capabilities(role, choice), None, engine
     if guide:
         return d.Answer("NAVIGATION", guide[0]), guide, engine
@@ -411,6 +418,12 @@ async def respond(query, history, role, student, kb, public_reply, config):
             text = f"Bạn bấm **Mở ngay** để vào **{card['label']}**. {card['description']}"
             return d.Answer("NAVIGATION", text), (text, card), engine
     if choice.mode == "records":
+        if student and len(choice.tools)==1 and choice.tools[0] in {"CURRENT_TERM","CURRICULUM","COURSE_PLAN"}:
+            response = await academic_dialogue.respond(query, history, role, student,
+                {"CURRENT_TERM":"term","CURRICULUM":"frame","COURSE_PLAN":"plan"}[choice.tools[0]])
+            if response:
+                return response
+            return None, None, engine
         reply = records(choice, d.active_request(query), history, role, student, kb)
         if reply:
             return reply, None, engine

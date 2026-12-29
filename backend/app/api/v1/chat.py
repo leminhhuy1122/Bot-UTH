@@ -1,5 +1,6 @@
 from typing import Tuple, Optional, List, Dict, Any
 import logging
+from backend.app.services.campus_demo import timetable
 from fastapi import APIRouter, HTTPException, Request, Depends, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -62,8 +63,11 @@ def get_current_kb(db: Session):
     if len(kb) < 10:
         reload_knowledge_cache(db)
         from backend.app.api.v1.admin import knowledge_base as kb_refreshed
-        return kb_refreshed
-    return kb
+        kb = kb_refreshed
+    from backend.app.core.security import private_demo_text
+    return [doc for doc in kb if doc.get("category") != "Dự án & Hệ thống"
+            and doc.get("id") not in {"proj-kb-11", "uth-proj-database"}
+            and not private_demo_text(str(doc))]
 
 from backend.app.services.audit_logger import record_audit as async_record_audit
 
@@ -405,7 +409,7 @@ def extract_live_student_data(st_record: StudentProfile) -> Dict[str, Any]:
             codes_by_name.setdefault(course["name"].strip().casefold(), set()).add(course["code"])
     schedule_detail = []
     if st_record.schedule:
-        for item in st_record.schedule:
+        for item in timetable(st_record.schedule):
             course_name = item.get("courseName") or item.get("course") or ""
             codes = codes_by_name.get(course_name.strip().casefold(), set())
             schedule_detail.append({
@@ -668,7 +672,7 @@ def get_guest_fallback_answer(query: str, matched_kb: list, history: Optional[Li
     return (
         "Nội dung này chưa có trong cơ sở dữ liệu giải đáp tự động. Quý khách vui lòng liên hệ:\n"
         "- 🌐 **Cổng hỗ trợ**: [support.ut.edu.vn](https://support.ut.edu.vn)\n"
-        "- 📞 **Tổng đài Nhà trường & Tuyển sinh**: **(028) 3899 2862** | 📧 `uth@ut.edu.vn`"
+        "- 📞 **Tổng đài Nhà trường**: **(028) 3899 2862** | 📧 `uth@ut.edu.vn`"
     )
 
 def is_personal_student_query(query: str, intent: str, history: Optional[List[Any]] = None) -> bool:

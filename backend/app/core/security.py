@@ -607,6 +607,12 @@ def sanitize_and_validate_history(
     return clean_history, poisoned
 
 
+def private_demo_text(text: str) -> bool:
+    """Exclude credentials from old imports as well as generated responses."""
+    clean = re.sub(r"[*_\x60\s]+", "", text.casefold())
+    return bool(re.search(r"admin@123|mậtkhẩumặcđịnh.{0,50}(?:123456|ngàysinh|ddmmyyyy)|mậtkhẩu[:=]?123456|20tàikhoảnsinhviênkhácbiệt|admin/[^ ]{2,12}123|mssv\+ngàysinh", clean))
+
+
 def sanitize_ai_output(reply_text: str, role: str = "guest", allowed_mssv: Optional[str] = None) -> Tuple[str, bool]:
     """
     Output Guardrail: Quét và kiểm duyệt phản hồi đầu ra từ AI trước khi trả về client:
@@ -617,6 +623,9 @@ def sanitize_ai_output(reply_text: str, role: str = "guest", allowed_mssv: Optio
     """
     if not reply_text:
         return "", False
+
+    if private_demo_text(reply_text):
+        return "Bạn có thể xem hướng dẫn đăng nhập ngay trên trang đăng nhập của cổng demo.", True
 
     was_sanitized = False
     sanitized = re.sub(r'(?:\r?\n\s*#{1,6}\s*)+$', '', reply_text).strip()

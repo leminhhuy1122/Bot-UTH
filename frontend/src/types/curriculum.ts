@@ -6,6 +6,7 @@ export interface CurriculumCourse {
   electiveGroup: string;
   groupRequiredCredits: number | null;
   isPassed: boolean;
+  status?: 'Đã đạt' | 'Chưa đạt' | 'Chưa đối soát';
   isStarred?: boolean;
 }
 

@@ -490,7 +490,7 @@ UTH_TRAINING_CORPUS = [
         "keywords": ["cơ sở dữ liệu", "database", "schema", "bảng", "student_profiles", "knowledge_documents", "tài khoản demo"],
         "content": (
             "CSDL gồm 6 bảng: users, student_profiles, knowledge_documents, audit_logs, conversations, messages kèm 11 B-Tree indexes. "
-            "Có sẵn 1 tài khoản Admin (admin / Admin@123) và 20 tài khoản sinh viên khác biệt hoàn toàn từ 056205001234 (mật khẩu 123456 hoặc ngày sinh) "
+            "Các hồ sơ mẫu "
             "phân hóa đầy đủ môn đạt/chưa đạt, học phí, miễn giảm, công nợ, lịch học 3 cơ sở và bài tập kích hoạt/ẩn máy bay nhắc deadline."
         )
     },

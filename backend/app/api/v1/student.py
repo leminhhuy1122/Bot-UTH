@@ -1,3 +1,4 @@
+from backend.app.services.campus_demo import timetable
 from fastapi import APIRouter, Depends, HTTPException, status
 import copy
 from sqlalchemy.orm import Session
@@ -114,7 +115,7 @@ def _build_student_profile_payload(student: StudentProfile, parsed_asms: list) -
 async def get_my_dashboard(student: StudentProfile = Depends(get_current_student)):
     """Endpoint gộp: trả về toàn bộ hồ sơ, lịch học, bảng điểm, bài tập & học phí khác trong 1 query duy nhất."""
     parsed_asms = parse_or_generate_assignments(student)
-    schedule_list = student.schedule or []
+    schedule_list = timetable(student.schedule or [])
     semesters_list = student.semesters_grades or []
     other_fees = (student.extra_data or {}).get("otherFees", [])
     summary = {
@@ -157,7 +158,7 @@ async def get_my_schedule(student: StudentProfile = Depends(get_current_student)
     return {
         "success": True,
         "mssv": student.mssv,
-        "data": student.schedule or []
+        "data": timetable(student.schedule or [])
     }
 
 @router.get("/grades")
@@ -263,3 +264,13 @@ async def submit_assignment(
         "message": "Nộp bài tập thành công! Hệ thống Elearning UTH đã ghi nhận bài làm của bạn.",
         "data": current_assignments
     }
+
+
+@router.get("/academic")
+def get_academic(student: StudentProfile = Depends(get_current_student)):
+    from backend.app.services.academic import snapshot
+    from backend.app.api.v1.chat import extract_live_student_data
+    data = snapshot(extract_live_student_data(student))
+    if not data:
+        raise HTTPException(status_code=404, detail="Chưa có khung đào tạo phù hợp.")
+    return data

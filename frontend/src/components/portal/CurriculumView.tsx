@@ -11,14 +11,20 @@ import {
   Layers,
   ChevronUp,
 } from 'lucide-react';
-import { mockCurriculumSemesters, mockCurriculumSummary } from '../../data/mockCurriculumData';
+import {AcademicSource, type AcademicData} from './AcademicSource';
 import { CurriculumSemester } from '../../types/curriculum';
 
 interface CurriculumViewProps {
   onBackToDashboard: () => void;
 }
 
-export const CurriculumView: React.FC<CurriculumViewProps> = ({ onBackToDashboard }) => {
+export const CurriculumView: React.FC<CurriculumViewProps> = props => (
+  <AcademicSource back={props.onBackToDashboard}>
+    {data => <AcademicView {...props} data={data} />}
+  </AcademicSource>
+);
+
+function AcademicView({onBackToDashboard,data}: CurriculumViewProps & {data:AcademicData}) {
   // Quản lý trạng thái mở/đóng từng học kỳ (mặc định mở tất cả hoặc đóng tất cả theo ảnh người dùng)
   // Trong ảnh gốc người dùng gửi, ban đầu tất cả các học kỳ đều ở dạng tổng quan thu gọn
   const [expandedSemesters, setExpandedSemesters] = useState<Record<number, boolean>>({});
@@ -37,7 +43,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({ onBackToDashboar
   // Mở tất cả học kỳ
   const expandAll = () => {
     const allExpanded: Record<number, boolean> = {};
-    mockCurriculumSemesters.forEach(s => {
+    data.terms.forEach(s => {
       allExpanded[s.semesterNumber] = true;
     });
     setExpandedSemesters(allExpanded);
@@ -49,18 +55,18 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({ onBackToDashboar
   };
 
   const isAllExpanded = useMemo(() => {
-    return mockCurriculumSemesters.length > 0 && mockCurriculumSemesters.every(s => expandedSemesters[s.semesterNumber]);
+    return data.terms.length > 0 && data.terms.every(s => expandedSemesters[s.semesterNumber]);
   }, [expandedSemesters]);
 
   // Lọc dữ liệu theo từ khóa tìm kiếm và trạng thái đạt
   const filteredSemesters = useMemo(() => {
     if (!searchQuery.trim() && statusFilter === 'all') {
-      return mockCurriculumSemesters;
+      return data.terms;
     }
 
     const query = searchQuery.trim().toLowerCase();
 
-    return mockCurriculumSemesters.map(sem => {
+    return data.terms.map(sem => {
       const filteredCourses = sem.courses.filter(course => {
         const matchesQuery =
           !query ||
@@ -81,7 +87,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({ onBackToDashboar
         courses: filteredCourses,
       };
     });
-  }, [searchQuery, statusFilter]);
+  }, [searchQuery, statusFilter, data.terms]);
 
   // Tự động mở học kỳ nếu đang có tìm kiếm
   React.useEffect(() => {
@@ -166,7 +172,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({ onBackToDashboar
             >
               <option value="all">Tất cả trạng thái</option>
               <option value="passed">Đã đạt</option>
-              <option value="not_passed">Chưa đạt / Chưa học</option>
+              <option value="not_passed">Chưa xác nhận đạt / Chưa học</option>
             </select>
           </div>
         </div>
@@ -316,7 +322,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({ onBackToDashboar
                                   <Check className="w-4 h-4 stroke-[3]" />
                                 </span>
                               ) : (
-                                <span className="text-slate-300 text-xs">-</span>
+                                <span className="text-slate-600 text-xs">{course.status || 'Chưa đối soát'}</span>
                               )}
                             </td>
                           </tr>
@@ -341,7 +347,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({ onBackToDashboar
                 <td className="py-2.5 px-3 border-r border-slate-200"></td>
                 <td className="py-2.5 px-3 border-r border-slate-200"></td>
                 <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold text-[#c8102e] text-[13px] sm:text-sm">
-                  {mockCurriculumSummary.totalRequiredCredits}
+                  {data.summary.totalRequiredCredits}
                 </td>
                 <td className="py-2.5 px-3 border-r border-slate-200"></td>
                 <td className="py-2.5 px-3 border-r border-slate-200"></td>
@@ -356,7 +362,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({ onBackToDashboar
                 <td className="py-2.5 px-3 border-r border-slate-200"></td>
                 <td className="py-2.5 px-3 border-r border-slate-200"></td>
                 <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold text-[#c8102e] text-[13px] sm:text-sm">
-                  {mockCurriculumSummary.totalCompulsoryCredits}
+                  {data.summary.totalCompulsoryCredits}
                 </td>
                 <td className="py-2.5 px-3 border-r border-slate-200"></td>
                 <td className="py-2.5 px-3 border-r border-slate-200"></td>
@@ -371,7 +377,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({ onBackToDashboar
                 <td className="py-2.5 px-3 border-r border-slate-200"></td>
                 <td className="py-2.5 px-3 border-r border-slate-200"></td>
                 <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold text-[#c8102e] text-[13px] sm:text-sm">
-                  {mockCurriculumSummary.totalElectiveCredits}
+                  {data.summary.totalElectiveCredits}
                 </td>
                 <td className="py-2.5 px-3 border-r border-slate-200"></td>
                 <td className="py-2.5 px-3 border-r border-slate-200"></td>

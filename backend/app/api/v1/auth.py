@@ -1,3 +1,4 @@
+from backend.app.services.campus_demo import timetable
 from fastapi import APIRouter, Depends, HTTPException, status, Header
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
@@ -55,7 +56,7 @@ def serialize_student_profile(p: StudentProfile, email: Optional[str] = None) ->
         "paidAmount": float(p.paid_amount or 0.0),
         "debtAmount": float(p.debt_amount or 0.0),
         "tuitionStatus": p.tuition_status or ("Đã hoàn thành" if (p.debt_amount or 0) <= 0 else "Còn nợ"),
-        "schedule": p.schedule or [],
+        "schedule": timetable(p.schedule or []),
         "registeredCourses": p.registered_courses or [],
         "upcomingCourses": p.upcoming_courses or [],
         "semestersGrades": p.semesters_grades or [],

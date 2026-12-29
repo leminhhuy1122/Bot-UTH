@@ -12,7 +12,7 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { WaitingCourse, AvailableCourseClass, RegisteredCourseItem } from '../../types/courseRegistration';
-import { waitingCoursesData, initialRegisteredCoursesData } from '../../data/mockCourseRegistration';
+import {AcademicSource, type AcademicData} from './AcademicSource';
 import { useToast } from '../../contexts/ToastContext';
 
 interface CourseRegistrationViewProps {
@@ -20,17 +20,21 @@ interface CourseRegistrationViewProps {
   studentName?: string;
 }
 
-export const CourseRegistrationView: React.FC<CourseRegistrationViewProps> = ({
-  onBackToDashboard,
-}) => {
+export const CourseRegistrationView: React.FC<CourseRegistrationViewProps> = props => (
+  <AcademicSource back={props.onBackToDashboard}>
+    {data => <AcademicView {...props} data={data} />}
+  </AcademicSource>
+);
+
+function AcademicView({onBackToDashboard,data}: CourseRegistrationViewProps & {data:AcademicData}) {
   const { showToast } = useToast();
 
   // State quản lý danh sách học phần chờ đăng ký & đã đăng ký
-  const [waitingCourses, setWaitingCourses] = useState<WaitingCourse[]>(waitingCoursesData);
-  const [registeredCourses, setRegisteredCourses] = useState<RegisteredCourseItem[]>(initialRegisteredCoursesData);
+  const [waitingCourses, setWaitingCourses] = useState<WaitingCourse[]>(data.offers);
+  const [registeredCourses, setRegisteredCourses] = useState<RegisteredCourseItem[]>([]);
 
   // Bộ lọc: Học kỳ & Loại học (Học mới / Học cải thiện / Học lại)
-  const [selectedSemester, setSelectedSemester] = useState<string>('Học kỳ 1 năm học 2026-2027');
+  const selectedSemester = data.upcoming;
   const [studyType, setStudyType] = useState<'new' | 'improve' | 'retake'>('new');
   const [filterNoConflict, setFilterNoConflict] = useState<boolean>(false);
 
@@ -56,13 +60,15 @@ export const CourseRegistrationView: React.FC<CourseRegistrationViewProps> = ({
   }, [currentFilteredWaitingCourses, selectedCourseId]);
 
   // Danh sách lớp của học phần đang chọn
+  const clashes = (cls: AvailableCourseClass) => registeredCourses.some(item =>
+    item.schedules?.some(a => cls.schedules.some(b => a.dayOfWeek===b.dayOfWeek && a.time===b.time)));
   const availableClasses = useMemo(() => {
     if (!activeCourse) return [];
     if (filterNoConflict) {
       return activeCourse.classes;
     }
-    return activeCourse.classes;
-  }, [activeCourse, filterNoConflict]);
+    return activeCourse.classes.filter(cls => !clashes(cls));
+  }, [activeCourse, filterNoConflict, registeredCourses]);
 
   // Lớp học phần đang được chọn
   const activeClass = useMemo(() => {
@@ -95,6 +101,17 @@ export const CourseRegistrationView: React.FC<CourseRegistrationViewProps> = ({
   const handleRegister = () => {
     if (!activeCourse || !activeClass) return;
 
+    if(data.offers.find(x=>x.id===activeCourse.id)?.blocked) return showToast('Chưa đạt môn tiên quyết '+activeCourse.prerequisites, 'error');
+    if(activeClass.registeredCount>=activeClass.maxCount) return showToast('Lớp đã hết chỗ.', 'error');
+    if(clashes(activeClass)) return showToast('Trùng lịch với lớp đã chọn.', 'error');
+    if(totalCredits+activeCourse.credits>18) return showToast('Phương án demo tối đa 18 tín chỉ.', 'error');
+    const newCredits = registeredCourses
+      .filter(item => item.registrationType !== 'Học cải thiện')
+      .reduce((sum, item) => sum + item.credits, 0);
+    const remaining = Math.max(0, data.summary.totalRequiredCredits - data.accumulated);
+    if (studyType !== 'improve' && newCredits + activeCourse.credits > remaining) {
+      return showToast('Vượt số tín chỉ còn thiếu trong phương án demo.', 'error');
+    }
     // Kiểm tra trùng lặp
     const isAlreadyRegistered = registeredCourses.some(
       r => r.courseName.toLowerCase() === activeCourse.name.toLowerCase() || r.classCode === activeClass.classCode
@@ -112,14 +129,14 @@ export const CourseRegistrationView: React.FC<CourseRegistrationViewProps> = ({
       id: `reg-${Date.now()}`,
       classCode: activeClass.classCode,
       courseName: activeCourse.name,
-      expectedClass: activeClass.className.includes('Nhóm') ? activeClass.className.split(' - ')[1] : 'CNTT.CS1',
+      expectedClass: data.major,
       credits: activeCourse.credits,
-      tuitionFee: activeCourse.credits * 850000,
-      paymentDeadline: '15/11/2026',
+      tuitionFee: activeCourse.credits * data.price,
+      paymentDeadline: data.window.adjustment,
       isPaid: false,
       registrationType: studyType === 'new' ? 'Đăng ký mới' : (studyType === 'improve' ? 'Học cải thiện' : 'Học lại'),
       registeredDate: formattedDate,
-      classStatus: 'Đã mở chính thức',
+      classStatus: 'Mô phỏng',
       status: 'registered',
       schedules: activeClass.schedules,
     };
@@ -130,13 +147,15 @@ export const CourseRegistrationView: React.FC<CourseRegistrationViewProps> = ({
     setSelectedCourseId(null);
     setSelectedClassId(null);
 
-    showToast(`Đăng ký thành công học phần "${activeCourse.name}" (${activeCourse.credits} tín chỉ)!`, 'success');
+    showToast(`Đã thêm vào phương án thử môn "${activeCourse.name}" (${activeCourse.credits} tín chỉ)!`, 'success');
   };
 
   // Xác nhận hủy đăng ký
   const handleConfirmCancel = () => {
     if (!courseToCancel) return;
 
+    const restored=data.offers.find(x=>x.classes.some(c=>c.classCode===courseToCancel.classCode));
+    if(restored) setWaitingCourses(prev=>[...prev,restored]);
     setRegisteredCourses(prev => prev.filter(c => c.id !== courseToCancel.id));
     showToast(`Đã hủy đăng ký môn "${courseToCancel.courseName}".`, 'info');
     setCourseToCancel(null);
@@ -153,6 +172,7 @@ export const CourseRegistrationView: React.FC<CourseRegistrationViewProps> = ({
         <ArrowLeft className="w-4 h-4" /> Quay lại Trang chủ
       </button>
 
+      <p className="text-sm text-slate-600">Xếp thử {selectedSemester} · {formatVND(data.price)} đ/TC · Mở từ {data.window.registration}. Lựa chọn chỉ tồn tại khi mở trang, không giữ chỗ.</p>
       {/* KHUNG NỀN TRẮNG CHÍNH - Form Đăng ký học phần chuẩn 100% UTH */}
       <div className="bg-white rounded-2xl shadow-xs border border-slate-200/80 p-4 sm:p-6 space-y-6">
 
@@ -169,12 +189,10 @@ export const CourseRegistrationView: React.FC<CourseRegistrationViewProps> = ({
             {/* Dropdown Học kỳ */}
             <select
               value={selectedSemester}
-              onChange={(e) => setSelectedSemester(e.target.value)}
+              disabled
               className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-800 bg-white font-medium focus:ring-2 focus:ring-teal-600 focus:outline-none cursor-pointer shadow-2xs"
             >
-              <option value="Học kỳ 1 năm học 2026-2027">Học kỳ 1 năm học 2026-2027</option>
-              <option value="Học kỳ 2 năm học 2026-2027">Học kỳ 2 năm học 2026-2027</option>
-              <option value="Học kỳ hè năm học 2026-2027">Học kỳ hè năm học 2026-2027</option>
+              <option value={selectedSemester}>{selectedSemester}</option>
             </select>
 
             {/* Radio Types: Học mới / Học cải thiện / Học lại */}
@@ -619,10 +637,10 @@ export const CourseRegistrationView: React.FC<CourseRegistrationViewProps> = ({
                         {c.registeredDate}
                       </td>
 
-                      {/* 12. Trạng thái LHP (Đã khóa lớp, Đã mở chính thức) */}
+                      {/* 12. Trạng thái LHP (Đã khóa lớp, Mô phỏng) */}
                       <td className="py-2.5 px-3 text-center text-slate-700">
                         <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                          c.classStatus === 'Đã mở chính thức'
+                          c.classStatus === 'Mô phỏng'
                             ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                             : 'bg-slate-100 text-slate-700'
                         }`}>

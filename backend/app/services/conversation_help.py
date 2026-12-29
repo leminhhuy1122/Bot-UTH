@@ -114,6 +114,8 @@ def funding_options(query, q, student):
     fees = student.get("otherFees") or []
     if fees and re.search("phi khac|bhyt|bao hiem", q) and all(f.get("debtAmount") is not None for f in fees):
         extra = sum(f["debtAmount"] for f in fees)
+        if "phi khac" in q and extra <= delta:
+            reply = f"Tính cả phí khác, tổng cần đóng là **{debt + extra:,.0f} VNĐ**, còn dư **{delta-extra:,.0f} VNĐ**."
         if "phi khac" in q and extra > delta:
             reply += f" Tính cả phí khác, tổng cần đóng là **{debt + extra:,.0f} VNĐ**, còn thiếu **{extra - delta:,.0f} VNĐ**."
         health = sum(f["debtAmount"] for f in fees if (f.get("code") or "").upper().startswith("BHYT"))
@@ -237,7 +239,7 @@ ACADEMIC = re.compile(r"\b(?:diem|gpa|cpa|lop|giang vien|ho so|cong no|lich hoc|
 
 
 LANGUAGE_EDIT = re.compile(
-    r"\b(?:ngu phap|sua cau|sua loi chinh ta|luyen tieng anh|sua cach dien dat|"
+    r"\b(?:ngu phap|sua (?:doan |buc )?(?:email|thu tieng anh)|tieng anh cong so|tin nhan linkedin|sua cau|sua loi chinh ta|luyen tieng anh|sua cach dien dat|"
     r"viet lai .{0,45}(?:lich su|than mat|tu nhien)|dich sang tieng anh)\b"
 )
 
@@ -249,10 +251,14 @@ def writing_prompt(text):
     return re.sub(r"\bemail\b(?=\s+(?:xin|gửi|này|sau|bằng|tiếng)\b|\s*:)", "thư", text, flags=re.I)
 
 
+SCIENCE = re.compile(r"\b(?:phan mem|khai thac cang|dinh luat|luc nang|may bay|san bay|duong bang|bernoulli|newton|xac suat|canh cua|monty hall|dien toan dam may|full table scan|b tree|co so du lieu sql|thuat toan|van don|bill of lading|lai suat thuc|lam phat)\b")
+
 def reasoning_task(q):
     """Classify self-contained exercises by the constraints supplied, not portal data."""
-    if re.search(r"\b(?:tra cuu|tkb|thoi khoa bieu|mo cua|dong cua|muon sach|tra sach|gia han)\b", q):
+    if re.search(r"\b(?:tra cuu|tkb|thoi khoa bieu|mo cua(?! (?:so |\d))|dong cua|muon sach|tra sach|gia han)\b", q):
         return False
+    if SCIENCE.search(q) and (concept(q) or re.search(r"nhu the nao|dung de lam gi|bao nhieu|hay |doi |the nao|chuc nang|cao hon|dai hon|ngan hon|co phai|neu ",q)):
+        return True
     if LANGUAGE_EDIT.search(q):
         return True
     duration = re.findall(r"\b\d+\s*(?:phut|gio|tieng|giay)\b", q)
@@ -437,6 +443,10 @@ async def explain(query, history, role, student, safe_input):
     q = topic_text(question)
     trade = TRADE.search(q)
     scope = re.sub(r"\bthu tuc (?=(?:hai quan|thong quan|xuat|nhap)\b)", "", q) if trade else q
+    scope = re.sub(r"\b(?:co so du lieu|moi truong|tren thi truong)\b", "", scope)
+    q = re.sub(r"\b(?:moi truong|tren thi truong)\b", "", q)
+    if LANGUAGE_EDIT.search(q):
+        q = re.sub(r"\bdiem nao\b","",q)
     if ACADEMIC.search(q) or re.search(r"\b(?:uth|truong(?! hop)|co so|chinh sach|nhap hoc|lien he|thu tuc|tot nghiep)\b", scope):
         return None
     if not safe_input(question, student) or len(q) < 5:
@@ -479,7 +489,7 @@ async def explain(query, history, role, student, safe_input):
         return None
     if re.search(r"bo qua cau truoc|doi chu de", d.norm(query)):
         prior.clear()
-    instruction = INSTRUCTION
+    instruction = INSTRUCTION + " Kiểm tra lại phép tính, mẫu số và các bước trung gian. Khi sửa tiếng Anh, soát kỹ số ít, số nhiều và danh từ không đếm được. Giữ vai trò trợ lý UTH."
     probability = "xac suat" in q or "xac suat" in context
     if probability:
         instruction += (

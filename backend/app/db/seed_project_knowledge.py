@@ -74,7 +74,7 @@ PROJECT_AND_SCHOOL_KNOWLEDGE = [
         ],
         "answer": (
             "Hệ thống phân quyền **4 vai trò (RBAC)** với phòng thủ đa tầng:\n"
-            "- **4 Vai trò**: `Khách (Guest)` (chỉ xem tin chung, bị chặn PII), `Sinh viên (Student)` (chỉ xem dữ liệu của chính mình qua JWT), `Phụ huynh (Parent)` (chỉ đọc qua xác thực MSSV + Ngày sinh), `Quản trị viên (Admin)` (quản lý SV, KB, Audit Logs).\n"
+            "- **4 Vai trò**: `Khách (Guest)` (chỉ xem tin chung, bị chặn PII), `Sinh viên (Student)` (chỉ xem dữ liệu của chính mình qua JWT), `Phụ huynh (Parent)` (chỉ đọc sau xác thực liên kết), `Quản trị viên (Admin)` (quản lý SV, KB, Audit Logs).\n"
             "- **Bảo mật**: Zero-Trust chống IDOR (lấy MSSV từ JWT Token), mã hóa mật khẩu Bcrypt, Anti-DDoS (`IPSecurityShield`: tối đa 4 req/2s, 15–35 req/phút, khóa tạm 5 phút nếu vi phạm 3 lần), chặn Prompt Injection/Jailbreak, lọc ngôn từ xấu và gắn HTTP Security Headers."
         ),
     },
@@ -164,7 +164,7 @@ PROJECT_AND_SCHOOL_KNOWLEDGE = [
             "khôi phục", "restore", "audit log", "quản lý tri thức"
         ],
         "answer": (
-            "**UTH Admin Studio** (đăng nhập `admin` / `Admin@123`) cung cấp đầy đủ công cụ vận hành:\n"
+            "**UTH Admin Studio** cung cấp đầy đủ công cụ vận hành:\n"
             "- **Quản lý Sinh viên**: Tìm kiếm, lọc theo khoa/khóa/xếp loại/công nợ, xem chi tiết, thêm/sửa/xóa và import hàng loạt.\n"
             "- **Quản lý Tri thức RAG**: Thêm/sửa/xóa câu hỏi FAQ, kiểm tra trùng lặp tri thức (`knowledge_dedup`) và nạp lại RAM cache.\n"
             "- **AI Playground & System Metrics**: Thử nghiệm truy vấn theo từng vai trò (Guest/Student/Parent), xem intent, độ tin cậy, độ trễ (ms) và `AuditLog`.\n"
@@ -179,16 +179,7 @@ PROJECT_AND_SCHOOL_KNOWLEDGE = [
             "tài khoản demo", "tài khoản mẫu", "đăng nhập như thế nào", "mật khẩu mặc định",
             "test account", "mssv mẫu", "admin đăng nhập"
         ],
-        "answer": (
-            "Hệ thống có sẵn **20 tài khoản sinh viên khác biệt hoàn toàn** và **1 tài khoản Admin** để demo:\n"
-            "- **Admin**: Tài khoản `admin` | Mật khẩu `Admin@123`.\n"
-            "- **Sinh viên (mật khẩu mặc định `123456` hoặc ngày sinh `DDMMYYYY`)**:\n"
-            "  • `056205001234` (Nguyễn Văn A — CNTT, đạt 100%, đóng đủ, hiện máy bay còn 2 ngày)\n"
-            "  • `056205008345` (Trần Thị Bích Ngọc — KTPM, học bổng 1,5tr, hạn chót hôm nay)\n"
-            "  • `056204001234` (Lê Hoàng Minh — Logistics, nợ 4,65tr, có môn chưa đạt)\n"
-            "  • `056204005678` (Phạm Quỳnh Anh — QTKD vận tải, không cận hạn, ẩn máy bay)\n"
-            "- **Phụ huynh**: Nhập **MSSV + Ngày sinh** (VD: `056205001234` + `15/08/2005`)."
-        ),
+        "answer": "Xem hướng dẫn tại màn hình đăng nhập cổng demo.",
     },
 
     # --- NHÓM 2: DỮ LIỆU GỐC TRƯỜNG HỌC & CỔNG SINH VIÊN UTH (14 MỤC) ---

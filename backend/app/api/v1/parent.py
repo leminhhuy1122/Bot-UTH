@@ -1,3 +1,4 @@
+from backend.app.services.campus_demo import timetable
 from fastapi import APIRouter, HTTPException, Depends, status
 from pydantic import BaseModel
 from typing import Optional
@@ -116,7 +117,7 @@ async def verify_parent_access(req: ParentVerifyRequest, db: Session = Depends(g
             "paidAmount": student.paid_amount,
             "debtAmount": student.debt_amount,
             "tuitionStatus": student.tuition_status,
-            "schedule": student.schedule or [],
+            "schedule": timetable(student.schedule or []),
             "semestersGrades": student.semesters_grades or []
         }
     }
@@ -147,7 +148,7 @@ async def get_parent_student_summary(student: StudentProfile = Depends(get_curre
             "paidAmount": student.paid_amount,
             "debtAmount": student.debt_amount,
             "tuitionStatus": student.tuition_status,
-            "schedule": student.schedule or [],
+            "schedule": timetable(student.schedule or []),
             "semestersGrades": student.semesters_grades or []
         }
     }

@@ -15,8 +15,14 @@ from backend.app.main import app
 from backend.app.models.user import StudentProfile
 
 
+from unittest.mock import patch as patch_fixture
+
+
+@patch_fixture("backend.app.api.v1.chat.timetable", lambda items: items)
 def main():
     assert not is_postgres, "Run on isolated SQLite only"
+    # Preserve this suite's original single-week fixture for missing-data tests.
+    # The expanded V3 schedule is exercised with the real API in test_academic_v3.
     client = TestClient(app)
     with SessionLocal() as db:
         person = db.query(StudentProfile).filter_by(mssv="056205001234").one()

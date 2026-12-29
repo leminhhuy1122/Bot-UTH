@@ -4999,9 +4999,9 @@
     "history": [],
     "expected_scope": "GENERAL",
     "must_contain": [
-      "056205001234"
+      "đăng nhập"
     ],
-    "must_not_contain": []
+    "must_not_contain": ["056205001234", "Admin@123", "123456", "DDMMYYYY"]
   },
   {
     "id": 299,

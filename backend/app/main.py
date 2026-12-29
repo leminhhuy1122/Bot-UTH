@@ -39,6 +39,8 @@ async def lifespan(app: FastAPI):
                 connection.execute(text("SELECT mssv FROM student_profiles LIMIT 1"))
         else:
             init_database()
+        from backend.app.services.academic import activate_catalogue
+        activate_catalogue(engine)
         yield
     finally:
         engine.dispose()

@@ -2059,7 +2059,7 @@ def active_request(query):
 
 def _unsupported_claim(q):
     """A related FAQ alone cannot establish a proposed price, exception or benefit."""
-    if "nganh" in q and re.search(r"\b(?:bac si|y khoa|duoc hoc|y duoc)\b", q):
+    if "nganh" in q and re.search(r"\b(?:bac si|y khoa|nganh duoc(?: hoc)?|duoc hoc(?! bong)|y duoc)\b", q):
         return "Mình chưa thấy ngành Y hoặc Dược trong danh mục đào tạo UTH hiện có nên chưa thể xác nhận tuyển sinh hay học phí của các ngành này. Bạn kiểm tra đề án tuyển sinh năm cần tra nhé."
     if re.search("tra sach|thu vien|muon sach", q) and "phat" in q and re.search("bao nhieu|moi ngay|mot ngay|muc phat", q):
         return "Tài liệu thư viện có nhắc đến phạt trả sách trễ hạn nhưng chưa ghi mức tiền phạt cụ thể mỗi ngày. Bạn hỏi quầy mượn trả để biết số tiền áp dụng nhé."

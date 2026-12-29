@@ -1,0 +1,234 @@
+import json
+from datetime import date
+from pathlib import Path
+
+from backend.app.core.security import sanitize_ai_output
+from backend.app.services.academic import recommend, semester, snapshot
+from backend.app.services.academic_dialogue import respond
+
+profiles = json.loads(
+    Path("backend/data/students_seed.json").read_text(encoding="utf8")
+)
+assert len(profiles) == 20
+for profile in profiles:
+    data = snapshot(profile)
+    assert len(data["terms"]) == 8
+    assert sum(t["totalCredits"] for t in data["terms"]) == profile["requiredCredits"]
+    assert set(profile["upcomingCourses"]) <= {c["name"] for c in data["offers"]}
+    assert len(data["offers"]) >= 3
+    assert not recommend(data, limit=0)
+    assert not recommend(data, avoid=set(range(2, 8)))
+    for group in recommend(data):
+        assert len({(x["day"], x["hour"]) for x in group}) == len(group)
+        assert (
+            sum(x["credits"] for x in group)
+            <= profile["requiredCredits"] - profile["accumulatedCredits"]
+        )
+        for x in group:
+            assert not next(c for c in data["offers"] if c["code"] == x["code"])[
+                "isPassed"
+            ]
+    assert data == snapshot(profile)
+    for group in recommend(data, limit=12000000, avoid={6}, daytime=True, target=15):
+        assert sum(x["credits"] for x in group) * data["price"] <= 12000000
+        assert all(x["day"] != 6 and x["hour"] < 17 and x["free"] > 0 for x in group)
+assert semester(date(2026, 12, 29))[0] == "HK1 2026–2027"
+assert semester(date(2027, 2, 1))[0] == "HK2 2026–2027"
+assert sanitize_ai_output("Mật khẩu mặc định: 123456")[1]
+print("20 profiles OK")
+
+import asyncio
+
+from fastapi.testclient import TestClient
+
+from backend.app.db.session import is_postgres
+from backend.app.main import app
+from backend.app.services.academic_dialogue import prefs
+from backend.app.services.campus_demo import directory, lookup
+
+assert not is_postgres
+assert prefs(["mình có 12 triệu, tránh thứ sáu", "đổi sang thứ tư"])["avoid"] == {4}
+assert prefs(["tầm 12tr5"])["limit"] == 12500000
+blocked = prefs(["Tránh chiều thứ Ba, mình còn phải làm thêm"])
+assert blocked["busy"] == {(3, 13)} and not blocked["periods"] and not blocked["avoid"]
+assert not prefs(["Bỏ môn thứ hai"])["avoid"]
+assert all(
+    (item["day"], item["hour"]) != (3, 13)
+    for group in recommend(snapshot(profiles[0]), **blocked)
+    for item in group
+)
+assert len(directory(date.today())["books"]) == 200
+assert len(directory(date.today())["jobs"]) == 50
+assert len(directory(date.today())["events"]) == 30
+for query, part in [
+    ("ngay hoi tuyen sinh demo", "15/03"),
+    ("loi di cho nguoi di xe lan co so 3", "CS3"),
+    ("tuyen xe dua don toi co so 3", "tuyến B"),
+    ("rubric mau", "thang 10"),
+    ("don cua toi da den buoc nao", "mã tiếp nhận"),
+    ("muon sach csdl con o dau", "Cơ sở dữ liệu"),
+    ("goi y vi tri thuc tap react", "React"),
+    ("lich thi mo phong", "thi bù"),
+    ("thu tuc mo phong", "minh chứng"),
+    ("hoc bong minh du dieu kien", "rèn luyện"),
+    ("su kien nao sap toi", "CLB"),
+]:
+    profile = dict(profiles[0])
+    profile["schedule"] = [
+        dict(x, courseCode="DEMO", course="Môn mẫu") for x in profile["schedule"]
+    ]
+    service = lookup(query, profile, date(2026, 12, 29))
+    assert service and part in service, (query, service)
+cases = {
+    "CURRENT_TERM": [
+        "hiện tại tôi đang ở học kỳ nào",
+        "đang học kỳ mấy",
+        "mình đang ở kỳ nào",
+        "học kì hiện tại",
+        "HK hiện tại",
+        "học kỳ nào rồi",
+        "bây giờ là học kỳ mấy",
+    ],
+    "COURSE_PLAN": [
+        "gợi ý cho tôi những môn cần đăng ký cho học kỳ sau",
+        "ky sau hoc mon gi",
+        "tư vấn đăng ký môn",
+        "kỳ tới nên học gì",
+        "gợi ý chọn môn",
+        "xếp lịch học kỳ tới",
+        "kỳ sau đăng ký 15 tín chỉ",
+    ],
+    "CURRICULUM": [
+        "học kì 1 tôi có những môn nào",
+        "hk1 có môn gì",
+        "học kỳ đầu có môn nào",
+        "kỳ 1 có môn nào",
+        "HK 1 có học phần nào",
+        "ky mot co mon nao",
+        "hk2 gồm những môn gì",
+        "chương trình khung của tôi có những môn này",
+        "cây chương trình đào tạo",
+        "ctk",
+        "khung đào tạo ngành mình",
+        "môn tự chọn",
+        "môn bắt buộc",
+        "lộ trình học của mình",
+    ],
+}
+for key, questions in cases.items():
+    for question in questions:
+        reply = asyncio.run(respond(question, [], "student", profiles[0]))
+        assert reply and reply[0].intent == key, (question, reply)
+from backend.app.db.session import engine
+from backend.app.services.academic import activate_catalogue
+from backend.app.services.conversation_help import reasoning_task
+
+for q in (
+    "luc nang may bay la gi vi sao",
+    "sua doan email tieng anh",
+    "van don co chuc nang nao",
+    "xac suat doi canh cua cao hon khong",
+):
+    assert reasoning_task(q), q
+activate_catalogue(engine)
+activate_catalogue(engine)
+past = [
+    {"role": "user", "text": "Kỳ sau nên đăng ký môn nào"},
+    {"role": "model", "text": "Mô phỏng học vụ · UTH Demo"},
+]
+for msg, parts in [
+    (
+        "Mình là ai, học ngành gì và kỳ này còn nợ bao nhiêu tiền học phí?",
+        ["Công nợ", profiles[0]["major"]],
+    ),
+    ("Xin mở thêm lớp học phần kỳ tới khi lớp bị đầy?", ["Phòng Đào tạo"]),
+    (
+        "Xem tiến độ tín chỉ, CPA và danh sách môn dự kiến kỳ tới",
+        ["56/145", "CPA", "Microservices"],
+    ),
+    ("Ngành gì, lớp nào, khóa mấy và cơ sở nào?", ["2023", "CN23CLC01"]),
+    ("Lịch đăng ký môn học kỳ tới", ["điều chỉnh"]),
+    ("Giá phòng KTX cơ sở 2 và cơ sở 3", ["CS2", "CS3"]),
+    ("Tình trạng học phí và các khoản phí khác đã sạch nợ chưa", ["Công nợ", "BHYT"]),
+]:
+    answer = asyncio.run(respond(msg, past, "student", profiles[0]))
+    assert answer and all(x in answer[0].text for x in parts), (msg, answer)
+for msg in (
+    "Chuẩn đầu ra TOEIC tối thiểu bao nhiêu điểm?",
+    "Điện toán đám mây là gì vậy?",
+    "Cháu tham gia CLB gì và có thành tích khen thưởng nào?",
+):
+    assert not asyncio.run(respond(msg, past, "parent", profiles[0])), msg
+for msg, expected in [
+    (
+        "Nếu mình muốn xin giấy xác nhận sinh viên để vay vốn ngân hàng thì vào mục nào làm?",
+        "Gửi phiếu yêu cầu",
+    ),
+    (
+        "Mình bị mất thẻ sinh viên thì thủ tục làm lại ở đâu và mất khoảng bao lâu?",
+        "1 đến 2 tuần",
+    ),
+    (
+        "Kỳ tới mình có những môn dự kiến nào và cần xem môn tiên quyết ở đâu trên cổng?",
+        "Chương trình khung",
+    ),
+]:
+    answer = asyncio.run(respond(msg, past, "student", profiles[0]))
+    assert answer and expected in answer[0].text, (msg, answer)
+with TestClient(app) as client:
+    base = "/api/v1/student/academic"
+    assert client.get(base).status_code == 401
+    p = profiles[0]
+    token = client.post(
+        "/api/v1/auth/login", json={"username": p["mssv"], "password": "123456"}
+    ).json()["token"]
+    auth = {"Authorization": "Bearer " + token}
+    data = client.get(base, headers=auth).json()
+    assert data["major"] == p["major"]
+    real = client.get("/api/v1/student/schedule", headers=auth).json()["data"]
+    assert len(real) > 4 and any(x["date"] == "2026-12-31" for x in real)
+    history = []
+    for i, (msg, expected) in enumerate(
+        [
+            ("Gợi ý cho tôi những môn cần đăng ký cho học kỳ sau", "Microservices"),
+            ("nhưng mình chỉ có 12 triệu và bận thứ 6", "12,000,000"),
+            ("bỏ môn thứ hai thì sao", "12,000,000"),
+            ("Hiện tại tôi đang ở học kỳ nào", "HK"),
+            ("HK1 hiện tại đang học những môn nào và điểm số ra sao", "IT3041"),
+            (
+                "Kỳ sau 18 tín chỉ CLC cần chuẩn bị khoảng bao nhiêu tiền học phí",
+                "20,160,000",
+            ),
+        ]
+    ):
+        body = {
+            "message": msg,
+            "role": "student",
+            "studentContext": {"name": p["name"], "mssv": p["mssv"]},
+            "history": history,
+        }
+        if i == 3:
+            import time
+
+            time.sleep(2.1)
+        res = client.post(
+            "/api/v1/chat/" + ("student" if i % 2 == 0 else "stream"),
+            json=body,
+            headers=auth,
+        )
+        assert res.status_code == 200, res.status_code
+        text = (
+            res.json()["data"]["reply"]
+            if i % 2 == 0
+            else "".join(
+                json.loads(line[6:]).get("chunk", "")
+                for line in res.text.splitlines()
+                if line.startswith("data: ")
+            )
+        )
+        assert expected in text, (msg, text)
+        assert "Admin@" not in text
+        history.extend([{"role": "user", "text": msg}, {"role": "model", "text": text}])
+print(
+    "28 intent cases, REST/SSE, expanded timetable, schedule constraints and authorized academic endpoint OK"
+)
