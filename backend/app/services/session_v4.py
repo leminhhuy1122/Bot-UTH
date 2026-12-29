@@ -585,9 +585,15 @@ async def respond(query, history, role, student, token):
                 text += f" {label} theo hồ sơ: **{student[key]:,.0f} VNĐ**."
         return reply("TUITION", text, "payment", model)
     tool = decision.tool if decision else "other"
-    original = re.search(
-        "ban dau|truoc khi doi|luc moi bat dau|cu nhat", q
-    ) and not re.search("moi nhat|da sua|sau khi", q)
+    # "Quay lại kế hoạch lúc đầu, sau lần đổi ý..." names the old topic,
+    # but asks about the revised values. Explicit time qualifiers beat the model.
+    revised = re.search(
+        r"moi nhat|da sua|sau (?:khi|lan|luc|dot)|hien tai|ban lai|vua chot|da doi|sau cung",
+        q,
+    )
+    original = not revised and re.search(
+        r"ban dau|truoc khi doi|luc moi bat dau|cu nhat|luc dau|dau tien", q
+    )
     apply = re.search(
         "them (?:mot|1) tin chi|con du bao nhieu|con thieu bao nhieu|ap dung|xep lich|goi y lich|lap lich|tinh hoc phi|du tru|tinh lai|vao muc nao|xep lai|goi y.*dang ky",
         q,
@@ -598,10 +604,7 @@ async def respond(query, history, role, student, token):
         and amount(query) is None
         and (recall or original or tool in ("initial", "recall") and not DAYS.search(q))
     ):
-        old = original or (
-            tool == "initial"
-            and not re.search("moi nhat|da sua|sau khi|hien tai|ban lai|chot", q)
-        )
+        old = original or (tool == "initial" and not revised and "chot" not in q)
         state = session.initial if old else session.current
         if not state or not summary(state, offers):
             return reply(

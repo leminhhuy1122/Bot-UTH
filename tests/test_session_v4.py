@@ -94,6 +94,9 @@ async def test():
     assert is_pii_or_confidential_attempt("Học phí của mình còn nợ bao nhiêu?")
     g, _ = await call(recall, t, None, "guest")
     assert "8,500,000" in g and "đại trà" in g, g
+    with patch.object(v, "analyze", AsyncMock(return_value=v.Analysis(tool="initial"))):
+        answer, _ = await call(recall, t, None, "guest")
+        assert "8,500,000" in answer and "9,300,000" not in answer, answer
     withdrawal = "Không nhờ viết hộ bài luận nữa để mình tự viết. Quay lại chuyện học phí UTH, tăng lên 20 tín chỉ thì thiếu bao nhiêu?"
     assert not detect_off_topic_or_abuse_usage(withdrawal)[0]
     assert detect_off_topic_or_abuse_usage(
