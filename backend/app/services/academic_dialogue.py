@@ -26,6 +26,17 @@ def norm(x):
     return re.sub(r"\bki\b", "ky", fold(x))
 
 
+def _section_request(q):
+    """A requested course load distinguishes a proposed schedule from a registration window."""
+    return (
+        "lich dang ky" in q
+        and re.search(r"\b\d{1,2} *(?:tin chi|tc|tin)\b", q)
+        and not re.search(
+            "ngay nao|bao gio|khi nao|mo luc|han dang ky|den ngay|tu ngay", q
+        )
+    )
+
+
 def classify(q):
     if re.search(
         r"khoa portal|chua dong kip|qua han|tre han|mo them lop|gia han|het cho|thu tuc|dang ky xet|cam thi|neu moi ky|lich thi|tin chi nua|ky nua|hoc ky doanh nghiep|trung lich hoc",
@@ -82,6 +93,8 @@ def classify(q):
         and not re.search("cpa|gpa|dang ky xet", q)
     ):
         return "plan"
+    if _section_request(q):
+        return "plan"
     if re.search(TERM, q):
         return "term"
     if re.search(FRAME, q) and not re.search(
@@ -127,7 +140,10 @@ def prefs(texts):
         tc = re.search(r"(\d{1,2}) *(?:tin chi|tin|tc)\b", q)
         if tc:
             target = int(tc[1])
-        if re.search("doi sang|thay vi|khong ban nua", q):
+        if re.search(
+            r"khong ban nua|(?:doi sang|thay vi) (?:ban |nghi )?(?:thu |t[2-7]|cuoi tuan)",
+            q,
+        ):
             avoid.clear()
             busy.clear()
             q = q.replace("doi sang ", "doi ")
@@ -162,7 +178,7 @@ def prefs(texts):
         if "hoc toi duoc" in q or "khong con di lam" in q:
             periods.discard(18)
         elif re.search(
-            r"buoi toi|lam toi|ca toi|tranh toi|ban toi|khong hoc toi|sau 17|sau 18|khong xep toi",
+            r"buoi toi|lam toi|ca toi|tranh toi|ban toi|khong hoc toi|sau 17|sau 18|khong xep toi|dung xep toi",
             q,
         ):
             periods.add(18)
@@ -455,6 +471,7 @@ async def respond(query, history, role, student, kind="", catalog=None):
             "lich dang ky|han dang ky|mo dang ky|khi nao dang ky|bao gio dang ky|ngay nao dang ky",
             q,
         )
+        and not _section_request(q)
         and re.search("hoc phan|mon hoc|ky toi|ky sau", q)
         and not re.search("xin mo (?:them )?lop|mo them lop hoc phan", q)
         and student

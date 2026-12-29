@@ -10,6 +10,24 @@ from tests.chat_sessions import authenticated_client
 
 sessions = [
     (
+        "schedule20",
+        "student",
+        [
+            (
+                "Cho mình lịch đăng ký 12 tín chỉ kỳ sau, mình bận thứ 3 cả ngày, đừng xếp tối nha.",
+                "12 !18:30",
+            ),
+            (
+                "Nếu đổi sang 15 tín chỉ mà vẫn giữ mấy điều kiện đó thì lịch thế nào?",
+                "15 !18:30",
+            ),
+            (
+                "Mình không nhờ làm báo cáo. Cho mình biết thủ tục phúc khảo điểm thi với.",
+                "phúc khảo",
+            ),
+        ],
+    ),
+    (
         "W20-S1",
         "student",
         [
@@ -877,6 +895,13 @@ with client:
                     if word.startswith("!")
                     else (word.lower() in answer.lower())
                     for word in expected.split()
+                )
+            if tag == "schedule20" and n <= 2:
+                passed = (
+                    passed
+                    and intent == "COURSE_PLAN"
+                    and "Thứ 3 " not in answer
+                    and f"{9 + n * 3} tín chỉ ·" in answer
                 )
             if role == "parent" and "bạn " in answer.lower():
                 passed = False
