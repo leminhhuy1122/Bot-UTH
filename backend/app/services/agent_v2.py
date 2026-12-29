@@ -322,7 +322,12 @@ def portal_questions(q, role, student, kb):
         for doc in kb:
             if "khoa va chuyen nganh dao tao" in d.norm(doc.get("question", "")):
                 return d.Answer("ADMISSION", doc["answer"], (doc["question"],))
-    if "hoc phi" in q and re.search(r"tim hieu|ban be|tham khao|tuyen sinh|muc hoc phi|bieu phi", q):
+    # A report from a friend is not evidence of an exemption or a request for rates.
+    if "hoc phi" in q and re.search(r"mien|giam", q):
+        unsupported = d._unsupported_claim(q)
+        if unsupported:
+            return d.Answer("UNAVAILABLE", unsupported)
+    if "hoc phi" in q and not re.search("mien|giam|hoc bong", q) and re.search(r"tim hieu|ban be|tham khao|tuyen sinh|muc hoc phi|bieu phi", q):
         info = find_curated_answer(q)
         if info and info.get("tc_id") == "TC15":
             return d.Answer("TUITION_RATE", info["reply"])

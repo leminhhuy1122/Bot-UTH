@@ -141,6 +141,12 @@ async def test():
     assert not await v.respond(
         "IELTS 7.5 có được miễn 100% học phí không?", history, "guest", None, t
     )
+    from backend.app.services.agent_v2 import portal_questions
+
+    exemption = portal_questions(
+        "nghe ban be don ielts 7 5 duoc mien 100 hoc phi toan khoa", "guest", None, []
+    )
+    assert exemption.intent == "UNAVAILABLE" and "chưa thấy căn cứ" in exemption.text
     from backend.app.services.week_plan import weekly_answer
     from datetime import date
 
