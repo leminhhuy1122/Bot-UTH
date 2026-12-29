@@ -596,7 +596,7 @@ async def respond(query, history, role, student, token):
     if formal and not compare:
         return reply(
             "UPCOMING",
-            "Chưa có xác nhận đăng ký chính thức trong dữ liệu mình tra được. "
+            "Chưa có xác nhận đăng ký chính thức trong dữ liệu hiện có. "
             + ac._forecast(data),
             "course-registration",
             model,

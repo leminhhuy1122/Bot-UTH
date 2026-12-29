@@ -162,6 +162,9 @@ async def test():
         "Nếu học số tín chỉ mới vừa chốt và đạt GPA kỳ 3.90 thì CPA tích lũy bao nhiêu?", token
     )
     assert "3.65" in cpa, cpa
+    from backend.app.core.security import OFF_TOPIC_REFUSAL_MESSAGE
+    refusal = v.d.parent_address(OFF_TOPIC_REFUSAL_MESSAGE, "Bố muốn hỏi", [])
+    assert "Mình" not in refusal and "Cháu" in refusal and "Bố" in refusal, refusal
     assert not allowed("Cháu viết sẵn giùm bố một bức thư xin thực tập để chép gửi", [])
     assert not await v.respond("Ngoài học phí ra, giá ký túc xá UTH bao nhiêu?", history, "guest", None, t)
     from backend.app.services.week_plan import weekly_answer
