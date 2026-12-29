@@ -150,6 +150,10 @@ async def test():
         "nghe ban be don ielts 7 5 duoc mien 100 hoc phi toan khoa", "guest", None, []
     )
     assert exemption.intent == "UNAVAILABLE" and "chưa thấy căn cứ" in exemption.text
+    from backend.app.services.school_turns import resolve
+
+    sports = resolve("Sinh viên UTH có thể đăng ký những môn thể chất nào?", [], "guest", None, [])
+    assert sports and "Vovinam" in sports.text, sports
     from backend.app.services.week_plan import weekly_answer
     from datetime import date
 

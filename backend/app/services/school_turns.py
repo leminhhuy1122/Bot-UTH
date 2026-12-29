@@ -297,7 +297,8 @@ def resolve(query, history, role, student, kb):
     if (
         re.search("mon the chat|giao duc the chat|the chat nao", q)
         and re.search("mon nao|mon gi|boi|vovinam|nhung mon", q)
-        and not re.search("gpa|hoc phi|mien |dang ky", q)
+        and not re.search("gpa|hoc phi|mien ", q)
+        and ("dang ky" not in q or re.search(r"dang ky (?:nhung |cac )?mon (?:giao duc )?the chat nao", q))
     ):
         from .curated_knowledge import find_curated_answer
 
