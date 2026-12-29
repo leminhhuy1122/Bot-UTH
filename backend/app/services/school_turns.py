@@ -268,6 +268,7 @@ def resolve(query, history, role, student, kb):
                 "Mình chưa đủ dữ liệu tín chỉ của chương trình để tính phần còn thiếu.",
             )
         subject = "Cháu" if role == "parent" else "Bạn"
+        owner = student.get("name") or subject
         gap = total - acc
         progress = (
             f"cần tích lũy thêm **{gap:g} tín chỉ**"
@@ -276,7 +277,7 @@ def resolve(query, history, role, student, kb):
         )
         return d.Answer(
             "CREDITS",
-            f"{subject} {progress}. Hiện {subject.lower()} đã tích lũy **{acc:g}/{total:g} tín chỉ** theo chương trình khung. "
+            f"{subject} {progress}. Hiện {owner} đã tích lũy **{acc:g}/{total:g} tín chỉ** theo chương trình khung. "
             "Khi xét tốt nghiệp, trường còn kiểm tra các học phần bắt buộc và chuẩn đầu ra.",
         )
     policy = _public_policy(q, kb)
