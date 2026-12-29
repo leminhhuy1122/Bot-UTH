@@ -23,7 +23,7 @@ def study_strategy(query, student):
     new = re.search(r"\b(\d{1,2})\s*(?:tin chi|tc)\s*moi\b|\b(?:ky toi|ky sau) (?:minh |em |chau )?(?:hoc |dang ky )?(\d{1,2})\s*(?:tin chi|tc)\b", numbers)
     gpa = re.search(r"\bgpa(?: (?:ky|la|du kien|dat|toi|sau|khoang|duoc|bang))*\s*[:=]?\s*(\d+(?:\.\d+)?)\b", numbers)
     goal = re.search(r"\b(?:moc|muc|len|dat|muc tieu|vuot|keo len)(?: cpa)?\s*(\d\.\d+)\b", numbers)
-    target = float(goal[1]) if goal else (3.6 if "xuat sac" in q else None)
+    target = float(goal[1]) if goal else (3.6 if "xuat sac" in q else 3.2 if "gioi" in q and "nguong" in q else None)
     if not target and not (new and gpa):
         return None
     lines = [f"Tạm tính theo CPA **{old:.2f}/4** và giả định cả **{credits:g} tín chỉ** tích lũy đều tính vào CPA."]

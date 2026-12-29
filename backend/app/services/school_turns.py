@@ -46,13 +46,25 @@ def _schedule(q, student):
         return d.Answer("SCHEDULE", "Chưa thấy buổi học phù hợp trong lịch hiện có.")
     today = d.now_vn().date()
     nearest = min((day for day, _ in dated), key=lambda day: abs((day - today).days))
+    week = [(day, r) for day, r in dated if nearest.isocalendar()[:2] == day.isocalendar()[:2]]
+    campus_note = ""
+    if re.search(r"mon cua bai (?:tap )?han (?:nop )?som nhat", q):
+        pending = [a for a in student.get("assignments", [])
+                   if a.get("status") in ("pending", "overdue") and d._deadline(a)]
+        if pending:
+            first = min(d._deadline(a) for a in pending)
+            codes = {a["courseCode"] for a in pending if a.get("courseCode") and d._deadline(a) == first}
+            if "ca tuan" in q and "co so" in q:
+                campus_note = "\nCả tuần học tại " + ", ".join(dict.fromkeys(r["campus"] for _, r in week)) + "."
+            week = [(day, r) for day, r in week if r.get("courseCode") in codes]
+            if not week:
+                return d.Answer("SCHEDULE", "Chưa thấy môn có bài hạn sớm nhất trong lịch tuần gần nhất." + campus_note)
     lines = [
         f"{LABEL.get(r['day'], r['day'])} {day:%d/%m/%Y} · {r['course']} ({r.get('courseCode', '')}) · {r['time']} · {r['room']} · {r['campus']} · {r['lecturer']}"
-        for day, r in sorted(dated, key=lambda pair: pair[0])
-        if nearest.isocalendar()[:2] == day.isocalendar()[:2]
+        for day, r in sorted(week, key=lambda pair: pair[0])
     ]
     return d.Answer(
-        "SCHEDULE", "Theo tuần gần nhất có dữ liệu phù hợp:\n" + "\n".join(lines)
+        "SCHEDULE", "Theo tuần gần nhất có dữ liệu phù hợp:\n" + "\n".join(lines) + campus_note
     )
 
 
@@ -89,7 +101,9 @@ def _public_policy(q, kb):
                 )
             return d.Answer(
                 "POLICY",
-                "Theo tài liệu trên cổng UTH Demo:\n" + text,
+                "Theo tài liệu trên cổng UTH Demo:\n" + text
+                + ("\nThông báo tuyển sinh chính thức: https://tuyensinh.ut.edu.vn" if "nhap hoc" in q and "tuyen sinh" in q else "")
+                + ("\nNếu kết quả sau phúc khảo vẫn là F, cần học lại môn bắt buộc. Với môn tự chọn, hãy kiểm tra phương án thay thế trong khung." if "phuc khao" in q and "hoc lai" in q else ""),
                 (item["question"],),
             )
 
@@ -181,6 +195,8 @@ def _degree_progress(q, student, role):
 
 def _combined_requests(q, student, role, kb):
     parent = role == "parent"
+    if "phi khac" in q and "hoc phi" in q and re.search("da dong.{0,35}hoc phi|hoc phi.{0,15}da dong bao nhieu", q) and "bao nhieu" in q and student.get("paidAmount") is not None and student.get("debtAmount") is not None:
+        return d.Answer("TUITION", f"Học phí đã đóng: {student['paidAmount']:,.0f} VNĐ. Công nợ: {student['debtAmount']:,.0f} VNĐ.\n" + d._other_fees(student, parent).text)
     if "xet tot nghiep" in q and "toeic" in q and "xet mien" in q and "dang ky" in q:
         policy = _public_policy("xet mien tieng anh", kb)
         if policy:
@@ -191,7 +207,7 @@ def _combined_requests(q, student, role, kb):
         if policy and data:
             total, earned = data["summary"]["totalRequiredCredits"], data["accumulated"]
             return d.Answer("CREDITS", f"Đã tích lũy {earned:g}/{total:g} TC, còn thiếu {max(0,total-earned):g} TC. Mức xét miễn cần đối chiếu với chuẩn tốt nghiệp của ngành.\n" + policy.text, policy.sources)
-    if "bai tap" in q and "chua nop" in q and re.search("han som nhat|lich hoc.*gan nhat", q):
+    if "bai tap" in q and "chua nop" in q and re.search("han (?:nop )?som nhat|lich hoc.*gan nhat|tuan gan nhat.*lich hoc", q):
         pending = sorted(
             (a for a in student.get("assignments", []) if a.get("status") in ("pending", "overdue")),
             key=lambda a: d._deadline(a) or '9999',
@@ -219,6 +235,8 @@ def resolve(query, history, role, student, kb):
     q = fold(d.active_request(query).replace("%", " phần trăm "))
     from .academic_followups import resolve_academic
 
+    if role == "parent" and "cong phu huynh" in q and "bang diem" in q and "hoc phi" in q and re.search("bam|chon|muc nao", q):
+        return d.Answer("NAVIGATION", "Trên **Cổng phụ huynh**, chọn **Tra cứu kết quả học tập → Bảng Điểm Chi Tiết** rồi chọn học kỳ. Xem học phí tại **Học Phí & Hướng Dẫn Thanh Toán**.")
     if "tuyen sinh" in q and "co so chinh" in q and re.search("website|trang web|dia chi", q):
         return d.Answer("CONTACT", "Cổng tuyển sinh UTH: https://tuyensinh.ut.edu.vn. Cơ sở chính tại số 2 Võ Oanh, Bình Thạnh, TP.HCM.")
     if student:

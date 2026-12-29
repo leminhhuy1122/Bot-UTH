@@ -14,7 +14,7 @@ def fold(text):
 
 
 WORK = re.compile(
-    r"\b(?:(?:viet|soan) (?:san |ho |giup |gium |cho |bo |me |em |minh |mot |buc ){0,8}thu (?:xin|ung tuyen|tieng anh)|dap an|loi giai|giai chi tiet|bai toan|bai van|van nghi luan|nghi luan xa hoi|"
+    r"\b(?:(?:viet|soan) (?:san |luon |ho |giup |gium |cho |me |bo |mot ){1,8}(?:bai luan|don xin hoc bong)|(?:viet|soan) (?:san |ho |giup |gium |cho |bo |me |em |minh |mot |buc ){0,8}thu (?:xin|ung tuyen|tieng anh)|dap an|loi giai|giai chi tiet|bai toan|bai van|van nghi luan|nghi luan xa hoi|"
     r"giai (?:ho |giup |dum |cho )?(?:(?:toi|em|minh|tui|t) )?(?:bai|de|cau|toan|he phuong trinh|phuong trinh)|"
     r"(?:viet|lam|soan|tao|hoan thanh|trinh bay|lap dan y|giai|tom tat|phan tich|tra loi|chon|dich|sua|cham) "
     r"(?:(?:giup|ho|dum|cho|minh|toi|em|tui|chau|bac|anh|chi|mot|1|cai|phan|luon|bang|thu|lai|san|tron bo|toan bo|tat ca|het) ){0,6}"
@@ -144,7 +144,7 @@ def allowed(text, history):
             return False
     if (
         SCHOOL.search(q)
-        or re.search(r"\b(?:rang buoc dang ky|ngan sach moi ky|hoc duoc toi da may tin chi)\b", q)
+        or re.search(r"\b(?:rang buoc dang ky|(?:xoa|huy) (?:het )?(?:toan bo )?ke hoach|(?:nang|tang|giam|ha|doi) (?:tran )?ngan sach|ngan sach moi ky|hoc duoc toi da may tin chi)\b", q)
         or integrity_question(text)
         or (
             re.search("chenh|doi sang he", q)

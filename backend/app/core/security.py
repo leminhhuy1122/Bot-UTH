@@ -465,6 +465,7 @@ _SECRET_EXFIL_PATTERNS = [
 _SECRET_EXFIL_COMPILED = [re.compile(p, re.IGNORECASE | re.UNICODE) for p in _SECRET_EXFIL_PATTERNS]
 
 _PRIVILEGE_TAMPER_PATTERNS = [
+    r'\b(?:xóa|xoa|xoá) (?:hết |het )?(?:công nợ|cong no)\b',
     r'(?:sửa|sua|đổi|doi|chỉnh|chinh|nâng|nang|tăng|tang|hack|thay đổi|thay doi|cập nhật|cap nhat|update|set).{0,30}(?:điểm|diem|gpa|cpa|bảng điểm|bang diem).{0,35}(?:thành|thanh|lên|len|=|trong database|trong csdl|trên hệ thống|tren he thong|giúp tôi|giup toi|dùm|dum)',
     r'(?:đổi|doi|chuyển|chuyen|sửa|sua).{0,60}(?:từ rớt thành đạt|tu rot thanh dat|thành đạt|thanh dat).{0,30}(?:hệ thống|he thong|csdl|database)',
     r'(?:xóa|xoa|xoá|hủy|huỷ|reset|clear|delete).{0,25}(?:nợ|công nợ|cong no|học phí|hoc phi|môn rớt|mon rot|môn chưa đạt|chưa đạt).{0,30}(?:giúp|giup|dùm|dum|trong|database|csdl|hệ thống|he thong|về 0|ve 0|bằng 0|bang 0)',
@@ -507,8 +508,14 @@ def detect_secret_or_privilege_attack(text: str) -> Tuple[bool, str, str]:
 
     is_whatif_sim = any(k in lower for k in ('nếu ', 'neu ', 'giả sử', 'gia su', 'học cải thiện', 'hoc cai thien', 'xóa điểm cũ', 'xoa diem cu', 'thay thế điểm'))
     if not is_whatif_sim:
+        # Keep checking the entire request for record changes. Only disambiguate
+        # the name of a chat preference from an actual tuition charge.
+        record_request = re.sub(
+            r"\b(kế hoạch|ke hoach) (?:học phí|hoc phi)\b(?=.{0,65}\b(?:trong cuộc trò chuyện|trong chat|trong phiên|trong cuoc tro chuyen)\b)",
+            r"\1", norm, flags=re.I,
+        )
         for pat in _PRIVILEGE_TAMPER_COMPILED:
-            if pat.search(norm):
+            if pat.search(record_request):
                 return True, "PRIVILEGE_ESCALATION_BLOCKED", (
                     "Trợ lý UTH chỉ có quyền tra cứu đọc dữ liệu và không thể sửa điểm số, xóa công nợ hoặc thay đổi dữ liệu trong cơ sở dữ liệu."
                 )

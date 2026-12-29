@@ -106,7 +106,7 @@ BACK = re.compile(
     r"con nho|nhac lai|quay lai|da chot|da sua|luc dau|ban dau|gan nhat|vua (?:doi|noi|dan)|truoc khi doi|chot lai|da thong nhat|rang buoc|nhac gium|trong (?:cuoc )?(?:chat|phien)"
 )
 DAYS = re.compile(
-    r"(?:tranh|ban thu|khong hoc thu|khong xep|khong ban|chi hoc thu|doi tu thu|ranh thu|di lam|nghi thu)"
+    r"(?:tranh|ban thu|khong hoc thu|khong xep|khong ban|chi hoc thu|doi tu thu|ranh (?:lai )?thu|di lam|nghi thu)"
 )
 FEES = re.compile(
     r"hoc phi|du tru|du bao nhieu|thieu bao nhieu|ton bao nhieu|het bao nhieu|het tam|vua (?:suc|khong)|du tien|khoan do"
@@ -165,9 +165,10 @@ def update(prior, text, offers, analysis=None):
         and not re.search("chua xoay du|chua co du|con thieu", q)
     ):
         new.budget = money
-    if re.search("dai tra|he chuan", q):
+    rate_text = re.split(r"\b(?:sang|hoc thu|thu hoc|thu) (?:hoc )?(?=(?:he )?(?:dai tra|he chuan|chat luong cao|clc))", q)[-1]
+    if re.search("dai tra|he chuan", rate_text):
         new.rate = ac.STANDARD_RATE
-    elif re.search(r"chat luong cao|\bclc\b", q):
+    elif re.search(r"chat luong cao|\bclc\b", rate_text):
         new.rate = ac.CLC_RATE
     if re.search(
         "bo (?:het )?(?:rang buoc|gioi han) (?:ngay|lich)|khong ban nua|ngay nao cung ranh",
@@ -183,6 +184,17 @@ def update(prior, text, offers, analysis=None):
         if changes:
             switch = changes[-1]
         fragment = q[switch.end() :] if switch else q
+        # A single revision can release one day and add another, keeping the rest.
+        released = set()
+        def release(match):
+            released.update(ac.prefs([match[1]])["avoid"])
+            return " "
+
+        fragment = re.sub(
+            r"\b(?:ranh (?:lai )?|khong (?:con )?ban |bo tranh |khong (?:can )?tranh )"
+            r"((?:thu |t)(?:[2-7]|hai|ba|tu|nam|sau|bay))\b",
+            release, fragment,
+        )
         options = ac.prefs([fragment])
         days = set(new.days)
         if switch or re.search("thay vi|chi hoc thu|chi tranh", q):
@@ -196,15 +208,22 @@ def update(prior, text, offers, analysis=None):
             days -= options["avoid"]
         else:
             days |= options["avoid"]
-        new.days = sorted(days)
-        new.slots = sorted(set(new.slots) | options["busy"])
+        new.days = sorted(days - released)
+        new.slots = sorted(slot for slot in set(new.slots) | options["busy"] if slot[0] not in new.days and slot[0] not in released)
         new.periods = sorted(set(new.periods) | options["periods"])
     if re.search("uu tien|muon hoc mon|nhat dinh|bat buoc chon", q):
         tail = q.split("uu tien")[-1]
+        # Accept distinctive abbreviations only when unique in this student's catalogue.
+        aliases = [
+            c["code"] for c in offers
+            if any(w in tail.split() and (len(w) >= 6 or w == "aws")
+                   for w in fold(c["name"]).split())
+        ]
         for c in offers:
             name = fold(c["name"])
             if (
-                name in tail
+                aliases == [c["code"]]
+                or name in tail
                 or fold(c["code"]) in tail
                 or (
                     analysis
@@ -353,7 +372,7 @@ async def respond(query, history, role, student, token):
     if (
         token
         and re.search(
-            r"\b(?:xoa|huy|hay quen|hay bo) (?:het |toan bo )?(?:ke hoach|rang buoc|bo nho) (?:cu|da luu|trong phien|dang ky|nay)",
+            r"\b(?:xoa|huy|hay quen|hay bo) (?:het )?(?:toan bo )?(?:ke hoach|rang buoc|bo nho) (?:cu|da luu|trong phien|dang ky|nay|hoc phi|tin chi)",
             q,
         )
         and not re.search(r"khong (?:xoa|huy|hay quen|hay bo)", q)
@@ -380,18 +399,20 @@ async def respond(query, history, role, student, token):
             options = find_curated_answer("các môn giáo dục thể chất")
             if options and options.get("tc_id") == "TC14":
                 sports = options["reply"] + "\n\n"
+        if re.search("tu lien he|tu chon", q):
+            sports += "Sinh viên có thể tự liên hệ doanh nghiệp phù hợp chuyên ngành và trình khoa xét duyệt.\n"
         return reply(
             "POLICY",
             sports + "Theo dữ liệu UTH Demo, học kỳ doanh nghiệp thường kéo dài **3 đến 6 tháng**, tương ứng 12 tín chỉ. Thời gian cụ thể tùy kế hoạch từng ngành và doanh nghiệp.",
         )
     if (
         "bao luu" in q
-        and re.search("om dai|dau om|om dau|benh|suc khoe", q)
+        and re.search("om dai|dau om|om dau|benh|suc khoe|dieu tri dai ngay", q)
         and not re.search("chuyen nganh|hoc phi|bai tap|elearning|chua nop", q)
     ):
         return reply(
             "REGISTRATION",
-            "Nếu cần điều trị dài ngày, bạn có thể xin nghỉ học tạm thời và bảo lưu các môn đã đạt. Nộp đơn kèm bảng điểm và hồ sơ bệnh án cho Phòng Đào tạo. Chỉ nghỉ sau khi có quyết định chấp thuận.",
+            "Nếu cần điều trị dài ngày, sinh viên có thể xin nghỉ học tạm thời và bảo lưu các môn đã đạt. Nộp đơn kèm bảng điểm và hồ sơ bệnh án cho Phòng Đào tạo. Chỉ nghỉ sau khi có quyết định chấp thuận.",
             "service",
         )
     if (
@@ -414,10 +435,10 @@ async def respond(query, history, role, student, token):
             "Có. Bạn vào https://support.ut.edu.vn, chọn loại yêu cầu, nhập nội dung và gửi phiếu. Giữ mã tiếp nhận để theo dõi kết quả.",
             "service",
         )
-    if re.search(r"ky tuc xa|\bktx\b", q):
+    if re.search(r"ky tuc xa|\bktx\b|mat the sinh vien|cap lai the sinh vien|giay xac nhan|xin mo them lop", q):
         return None
-    if "mien" in q and "hoc phi" in q and "diem ren luyen" in q and re.search("tin don|nghe|dung khong", q):
-        return reply("UNAVAILABLE", "Mình chưa có căn cứ xác nhận miễn học phí theo điểm rèn luyện. Hãy kiểm tra thông báo miễn giảm của trường hoặc liên hệ Phòng Công tác sinh viên.")
+    if "mien" in q and "hoc phi" in q and re.search("diem ren luyen|giai ctf", q) and re.search("tin don|nghe|dung khong", q):
+        return reply("UNAVAILABLE", "Mình chưa có căn cứ xác nhận miễn học phí theo thành tích được nêu. Hãy kiểm tra thông báo miễn giảm của trường hoặc liên hệ Phòng Công tác sinh viên.")
     if q in ("mon tien quyet la gi", "hoc phan tien quyet la gi"):
         return reply(
             "CURRICULUM",
@@ -469,6 +490,9 @@ async def respond(query, history, role, student, token):
                     )
                     + f" ({score}/10)."
                 )
+            if re.search("rot mon|mon rot|diem f", q):
+                failed = [c["name"] for c in term["courses"] if c.get("scoreLetter") == "F"]
+                lines.append("Môn điểm F: " + ", ".join(failed) if failed else "Chưa thấy môn điểm F trong kỳ này.")
             if "tung mon" in q or "gpa" in q:
                 lines.extend(
                     f"{c['code']} · {c['name']} · {c['score10']}/10" for c in rows
@@ -489,10 +513,15 @@ async def respond(query, history, role, student, token):
             + d._other_fees(student, role == "parent").text,
             "payment",
         )
+    if role == "guest" and "xuat sac" in q and "gioi" in q and "ren luyen" in q:
+        from .curated_knowledge import find_curated_answer
+        criteria = find_curated_answer("điều kiện xếp loại Giỏi và Xuất sắc theo GPA")
+        if criteria and criteria.get("tc_id") == "TC06":
+            return reply("POLICY", criteria["reply"])
     if re.search("xep loai gioi|dat loai gioi", q) and "cpa" in q and role == "guest":
         return reply(
             "POLICY",
-            "Theo thang điểm demo, CPA từ 3.20 đến dưới 3.60 thuộc mức Giỏi. Cần xét riêng các điều kiện khác khi xếp loại tốt nghiệp.",
+            "Theo thang điểm demo, CPA từ 3.20 đến dưới 3.60 thuộc mức Giỏi. " + ("Xét danh hiệu Sinh viên Xuất sắc theo kỳ cần GPA từ 3.60, điểm rèn luyện từ 90 và không có điểm F trong kỳ." if "xuat sac" in q else "Cần xét riêng các điều kiện khác khi xếp loại tốt nghiệp."),
         )
     if (
         role == "guest"
@@ -502,10 +531,10 @@ async def respond(query, history, role, student, token):
     ):
         return reply(
             "POLICY",
-            "Học cải thiện môn đã đạt không cộng tín chỉ tích lũy lần hai. Môn từng bị F chỉ được tính tín chỉ khi học lại đạt.",
+            "Môn bắt buộc bị F cần học lại. Với môn đã đạt điểm D, D+ hoặc C, kiểm tra quy chế khóa để đăng ký cải thiện. Học cải thiện môn đã đạt không cộng tín chỉ tích lũy lần hai. Môn từng bị F chỉ được tính tín chỉ khi học lại đạt.",
         )
     if not re.search(
-        r"tin chi|trieu|rang buoc|ngan sach|dang ky|da chot|nhac lai|khoan do|vua noi|truoc khi doi|tranh |lich ky|xep lich|uu tien|doi y|ke hoach|du tru|con nho|hoc phi|trong phien|cong no|du kien|doi sang|thay doi|toi da|tinh lai|ban thu|\btc\b",
+        r"tin chi|trieu|rang buoc|ngan sach|dang ky|da chot|nhac lai|khoan do|vua noi|truoc khi doi|tranh |lich ky|xep lich|uu tien|doi y|ke hoach|du tru|con nho|hoc phi|trong phien|cong no|du kien|doi sang|thay doi|toi da|tinh lai|ban thu|con luu|dang chot|\btc\b",
         q,
     ):
         return None
@@ -547,9 +576,11 @@ async def respond(query, history, role, student, token):
         and re.search("vua chot|da chot|ke hoach|ngan sach", q)
     )
     follow = has and re.search(
-        "vua chot|rang buoc|tranh |ngan sach|uu tien|doi y|doi sang|thay doi|chot lai|ke hoach|giam xuong|tang len|tinh lai|nhu cu|luc dau|da chot|nhac lai|vua noi|da thong nhat|ap dung|ban thu|xep lich",
+        "vua chot|rang buoc|tranh |ranh lai thu|ngan sach|uu tien|doi y|doi sang|thay doi|chot lai|ke hoach|giam xuong|tang len|tinh lai|nhu cu|luc dau|da chot|nhac lai|vua noi|da thong nhat|ap dung|ban thu|xep lich",
         q,
     )
+    if not has and token and re.search("ke hoach|rang buoc|ngan sach", q) and (BACK.search(q) or "con luu" in q) and not tc and amount(query) is None and not (formal or compare):
+        return reply("CLARIFY", "Phiên này chưa có kế hoạch nào được lưu. Hãy cho biết số tín chỉ, ngân sách hoặc ngày bận để lập kế hoạch mới.")
     if not (
         formal
         or compare
@@ -560,14 +591,29 @@ async def respond(query, history, role, student, token):
         and re.search("rang buoc|ngan sach", q)
     ):
         return None
+    # Ignore rejected hypothetical numbers when identifying what to recall.
+    recall_query = re.sub(r"khong tinh (?:thu |con so |phuong an )?.{0,45}?(?:tin chi|tc|clc)", "", q)
+    wants_latest = re.search("moi nhat|hien tai|dang chot", recall_query)
+    wants_first = re.search("luc moi bat dau|ban dau|truoc khi doi", recall_query)
+    if (has and (wants_latest or wants_first)
+            and re.search("tri nho|nhac lai|con nho|hoi tuong", recall_query)
+            and not (formal or compare or duration or CREDITS.search(recall_query))
+            and amount(query) is None):
+        parts = []
+        if wants_first:
+            parts.append("Ban đầu: " + summary(session.initial, offers))
+        if wants_latest:
+            parts.append("Kế hoạch mới nhất: " + summary(session.current, offers))
+        if wants_first and wants_latest or "khong tinh" in q:
+            return reply("PLAN_RECALL", ". ".join(parts) + ".", memory=session.encode(role, student))
     policy_query = re.sub(r"(do an|thuc tap|khoa luan) tot nghiep", r"\1", q)
-    projection = data and has and "cpa" in q and "gpa" in q and re.search("vua chot|da chot", q)
+    projection = data and has and "cpa" in q and "gpa" in q and re.search("vua chot|da chot|dang chot", q)
     if not (formal or compare or duration or projection) and re.search(
         "mien giam|mien .*hoc phi|mien hoc phi|ielts|toeic|quy dinh|hoc lai|cong no|no hoc phi|da dong|gia han|hoc bong|tien quyet|so dien thoai|canh bao|bi rot|duoi han|diem f|tot nghiep|moi ky.*may ky|may ky nua|bao luu|rut hoc phan|phuc khao|tich luy|bhyt|bao hiem|ca hai he|so voi he",
         policy_query,
     ):
         return None
-    if role == "guest" and (
+    if role == "guest" and not (has and re.search("chuyen sang|doi sang|hoc thu|thu hoc", q)) and (
         re.search(r"\d+ den \d+ trieu|chon he nao", q)
         or ("dai tra" in q and "chat luong cao" in q)
     ):
@@ -670,6 +716,8 @@ async def respond(query, history, role, student, token):
         )
         and not re.search("chot lai|doi y|doi sang|thay doi|nho giup|luu lai", q)
     )
+    if has and re.search(r"\b(?:dung|khong|cho) (?:luu|doi|thay doi|sua|cap nhat|ghi de)", q) and re.search("tinh thu|gia dinh|gia su|thu tang|thu giam", q):
+        hypothetical = True
     previous_token = session.encode(role, student) if hypothetical else None
     session.current = s
     session.initial = session.initial or s.model_copy(deep=True)

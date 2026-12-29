@@ -120,7 +120,10 @@ def resolve_academic(query, q, history, role, student, kb):
         "rut xuong|rut ngan", q
     ):
         intro = "Không thể khẳng định được hoàn 100% học phí. " if "hoan" in q else ""
-        return _document(kb, "duoc phep rut hoc phan", intro)
+        withdrawal = _document(kb, "duoc phep rut hoc phan", intro)
+        if withdrawal and re.search("mo (?:them )?lop", q):
+            return d.Answer("REGISTRATION", withdrawal.text + "\n\nNếu lớp đầy, tải mẫu xin mở thêm lớp học phần tại daotao.ut.edu.vn, ghi mã học phần và danh sách sinh viên có nhu cầu rồi nộp Phòng Đào tạo. Chờ xác nhận trước khi đăng ký.", withdrawal.sources)
+        return withdrawal
     if (
         "giay xac nhan sinh vien" in q
         and "bang diem" in q

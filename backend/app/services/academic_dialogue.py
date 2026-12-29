@@ -346,7 +346,11 @@ def frame_text(data, q, refs):
         if note and any(c["electiveGroup"] for c in term["courses"]):
             names += "\n" + note
         return f"**{term['name']} theo khung {data['major']}** · {term['totalCredits']} TC\n{names}\nĐây là lộ trình chuẩn. Nếu bạn muốn xem môn thực tế đã học, cho mình biết năm học nhé."
-    matched = [c for c in rows if norm(c["name"]) in q or norm(c["code"]) in q]
+    matched = [
+        c for c in rows
+        if norm(c["name"]) in q or norm(c["code"]) in q
+        or ("(" in c["name"] and len(base := norm(c["name"].split("(")[0])) >= 10 and base in q)
+    ]
     if (
         not matched
         and not ("chuong trinh khung" in q and "nhung mon nay" in q)
@@ -794,7 +798,7 @@ def multi(query, q, s, role, history):
     if (
         re.search("giay xac nhan (?:sinh vien|sv)|sinh vien.*xin giay xac nhan", q)
         and re.search("vay von|nghia vu|muc nao|vao dau|ngan hang|thu tuc|o dau", q)
-        and not re.search("bao lau|may ngay|thoi gian", q)
+        and not re.search("bao lau|may ngay|thoi gian|mat the sinh vien|cap lai the sinh vien", q)
     ):
         return result(
             "Mở **Hỗ trợ trực tuyến → Giấy xác nhận sinh viên**, ghi mục đích sử dụng, kiểm tra thông tin rồi chọn **Gửi phiếu yêu cầu**. Lưu mã tiếp nhận để theo dõi kết quả.",
@@ -805,7 +809,7 @@ def multi(query, q, s, role, history):
         "lam lai|thu tuc|bao lau|mat bao", q
     ):
         return result(
-            "Để cấp lại thẻ sinh viên, vào **Hỗ trợ trực tuyến** và gửi đơn cấp lại thẻ. Nộp lệ phí theo hướng dẫn trên phiếu, theo dõi trạng thái trên cổng. Thời gian tham khảo trong tài liệu demo là **1 đến 2 tuần làm việc**. Khi có thông báo, mang CCCD bản gốc đến địa điểm được hẹn để nhận thẻ.",
+            "Để cấp lại thẻ sinh viên, vào **Hỗ trợ trực tuyến** và gửi đơn cấp lại thẻ. Nộp lệ phí theo hướng dẫn trên phiếu, theo dõi trạng thái trên cổng. Thời gian tham khảo trong tài liệu demo là **1 đến 2 tuần làm việc**. Khi có thông báo, mang CCCD bản gốc đến địa điểm được hẹn để nhận thẻ." + ("\nĐể xin giấy xác nhận sinh viên, tạo phiếu riêng tại Hỗ trợ trực tuyến, ghi mục đích sử dụng và lưu mã tiếp nhận." if "giay xac nhan" in q else ""),
             "SERVICE",
             "service",
         )
@@ -853,7 +857,7 @@ def multi(query, q, s, role, history):
     if (
         "uth" in q
         and "nganh" in q
-        and re.search("co nganh|dao tao nganh", q)
+        and re.search("co nganh|dao tao (?:cac )?nganh", q)
         and re.search(
             "cntt|cong nghe thong tin|khoa hoc du lieu|ky thuat phan mem|ktpm", q
         )
@@ -864,6 +868,8 @@ def multi(query, q, s, role, history):
             "cong nghe thong tin": r"cntt|cong nghe thong tin",
             "khoa hoc du lieu": r"khoa hoc du lieu|tri tue nhan tao",
             "ky thuat phan mem": r"ky thuat phan mem|ktpm",
+            "logistics": r"logistics",
+            "tu dong hoa": r"tu dong hoa|ky thuat dieu khien",
         }
         matches = [
             m
@@ -902,6 +908,18 @@ def multi(query, q, s, role, history):
             lines.append(
                 f"GPA học kỳ **{s['gpa4']:.2f}/4.00** · CPA tích lũy **{s['cpa4']:.2f}/4.00**."
             )
+        if "ren luyen" in q and s.get("trainingPoint") is not None:
+            lines.append(f"Điểm rèn luyện: {s['trainingPoint']}/100.")
+            if "xuat sac" in q:
+                term = next(iter(s.get("semestersGrades") or []), {})
+                subjects = term.get("courses") or []
+                meets = s["gpa4"] >= 3.6 and s["trainingPoint"] >= 90
+                if not meets or any(c.get("scoreLetter") == "F" for c in subjects):
+                    lines.append("Chưa đạt tiêu chí Xuất sắc của kỳ trong dữ liệu demo.")
+                elif subjects and all(c.get("scoreLetter") for c in subjects):
+                    lines.append("Đạt các mốc tham khảo cho Sinh viên Xuất sắc (GPA ≥ 3.60, rèn luyện ≥ 90, không có điểm F). Cần chờ quyết định xét chính thức.")
+                else:
+                    lines.append("Đạt mốc GPA và rèn luyện. Cần kiểm tra thêm kỳ này có điểm F hay không trước khi xét Xuất sắc.")
         if "hoc bong" in q:
             lines.append(d._scholarship(s).text)
         if "co so" in q:
