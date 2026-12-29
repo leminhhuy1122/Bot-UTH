@@ -376,6 +376,7 @@ class StudentContext(BaseModel):
     faculty: Optional[str] = None
 
 class ChatRequest(BaseModel):
+    memory: Optional[str] = None
     message: str
     history: Optional[List[HistoryItem]] = []
     studentContext: Optional[StudentContext] = None
@@ -1857,7 +1858,7 @@ async def _route_personal(query, history, role, student, kb):
     return Answer(answers[0].intent, "\n".join(dict.fromkeys(a.text for a in answers)))
 
 
-async def _dialogue_result(query, history, role, student, kb, db, client_ip, start):
+async def _dialogue_result(query, history, role, student, kb, db, client_ip, start, memory=None):
     from backend.app.services import portal_navigation, agent_v2
     if not uth_scope.allowed(query, history):
         duration = int((time.time() - start) * 1000)
@@ -1867,8 +1868,14 @@ async def _dialogue_result(query, history, role, student, kb, db, client_ip, sta
                 "mode": "authenticated" if role == "student" else role,
                 "metadata": {"intent": "OFF_TOPIC_BLOCKED", "engine": "UTH Domain Lock",
                              "latencyMs": duration, "action": None}}}
-    planned, planned_guide, engine = await agent_v2.respond(
-        query, history, role, student, kb, _public_reply, bot_config)
+    from backend.app.services import session_v4
+    result = await session_v4.respond(query, history, role, student, memory)
+    capsule = None
+    if result:
+        (planned, planned_guide, engine), capsule = result
+    else:
+        planned, planned_guide, engine = await agent_v2.respond(
+            query, history, role, student, kb, _public_reply, bot_config)
     original_query = query
     query = dialogue_engine.active_request(query)
     guide = portal_navigation.guide(query, history) if student and role == "student" else None
@@ -1905,7 +1912,8 @@ async def _dialogue_result(query, history, role, student, kb, db, client_ip, sta
     references = [{"title": "Tài liệu UTH", "question": q} for q in answer.sources]
     return {"success": True, "data": {"reply": reply, "citations": references,
             "mode": "authenticated" if role=="student" else role,
-            "metadata": {"intent": answer.intent, "engine": engine if not changed else "UTH Dialogue",
+            "metadata": {**({"memory": capsule} if capsule and not changed else {}),
+                         "intent": answer.intent, "engine": engine if not changed else "UTH Dialogue",
                          "latencyMs": duration, "action": action}}}
 
 
@@ -1952,7 +1960,7 @@ async def chat_guest(req: ChatRequest, request: Request, db: Session = Depends(g
         }
 
     current_kb = get_current_kb(db)
-    dialogue = await _dialogue_result(sanitized_query, clean_history, "guest", None, current_kb, db, client_ip, start)
+    dialogue = await _dialogue_result(sanitized_query, clean_history, "guest", None, current_kb, db, client_ip, start, req.memory)
     if dialogue:
         return dialogue
 
@@ -2131,7 +2139,7 @@ async def chat_student(req: ChatRequest, request: Request, db: Session = Depends
                 }
             }
 
-    dialogue = await _dialogue_result(sanitized_query, clean_history, "student", live_student_data, current_kb, db, client_ip, start)
+    dialogue = await _dialogue_result(sanitized_query, clean_history, "student", live_student_data, current_kb, db, client_ip, start, req.memory)
     if dialogue:
         return dialogue
 
@@ -2333,7 +2341,7 @@ async def chat_parent(req: ChatRequest, request: Request, db: Session = Depends(
                 }
             }
 
-    dialogue = await _dialogue_result(sanitized_query, clean_history, "parent", live_student_data, current_kb, db, client_ip, start)
+    dialogue = await _dialogue_result(sanitized_query, clean_history, "parent", live_student_data, current_kb, db, client_ip, start, req.memory)
     if dialogue:
         return dialogue
 

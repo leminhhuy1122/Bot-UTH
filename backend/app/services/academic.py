@@ -320,6 +320,7 @@ def recommend(
     exclude=(),
     periods=(),
     busy=(),
+    priority="",
 ):
     """Exact bounded search over eligible sections. Within a slot classes overlap."""
     choices = []
@@ -367,6 +368,7 @@ def recommend(
             continue
         rank = (
             -sum(x["retake"] for x in group),
+            -int(any(x["code"] == priority for x in group)),
             -tc,
             -sum(x["planned"] for x in group),
             sum(x["hour"] for x in group),

@@ -76,6 +76,7 @@ export async function sendChatMessage(
 }
 
 export interface StreamChatPayload {
+  memory?: string;
   message: string;
   role?: 'guest' | 'student' | 'parent';
   history?: Array<{ role: string; text: string }>;

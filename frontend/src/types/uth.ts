@@ -114,6 +114,7 @@ export interface ChatMessage {
   text: string;
   timestamp: string;
   metadata?: {
+    memory?: string;
     intent?: string;
     confidence?: number;
     engine?: string;

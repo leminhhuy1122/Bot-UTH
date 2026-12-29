@@ -429,6 +429,8 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
           message: query,
           role: isParent ? 'parent' : isGuest ? 'guest' : 'student',
           history,
+          // Keep the last verified plan in this chat only, beyond the sliding transcript.
+          memory: [...messages].reverse().find(m => m.sender === 'bot' && m.metadata?.memory)?.metadata?.memory,
           studentContext,
         },
         {

@@ -144,6 +144,7 @@ def allowed(text, history):
             return False
     if (
         SCHOOL.search(q)
+        or re.search(r"\b(?:rang buoc dang ky|ngan sach moi ky|hoc duoc toi da may tin chi)\b", q)
         or integrity_question(text)
         or (
             re.search("chenh|doi sang he", q)
