@@ -275,14 +275,23 @@ def lookup(query, history, role, student):
             None,
         )
     mine = {
-        (fold(t.get("lecturer", "")), t.get("courseCode"))
+        (
+            fold(t["lecturer"]),
+            t.get("courseCode"),
+            fold(t.get("course") or t.get("courseName") or ""),
+        )
         for t in (student or {}).get("schedule", [])
         if t.get("lecturer")
     }
 
     def teaches(r):
+        # Legacy profiles can have swapped codes. Match an explicit class
+        # by title + subject first, using the code only for unnamed slots.
+        subjects = {fold(c) for c in r["courses"].values()}
         return any(
-            fold(r["title"]) == title and code in r["courses"] for title, code in mine
+            fold(r["title"]) == title
+            and (subject in subjects if subject else code in r["courses"])
+            for title, code, subject in mine
         )
 
     course = course_match(q) if teacher and not named and not ref else []

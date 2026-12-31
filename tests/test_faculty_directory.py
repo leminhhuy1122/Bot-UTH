@@ -2,7 +2,7 @@ import json
 
 from backend.app.core.security import security_shield
 from backend.app.main import app
-from backend.app.services.faculty_directory import directory
+from backend.app.services.faculty_directory import directory, lookup
 from backend.app.services.major_advice import context
 from tests.chat_sessions import authenticated_client
 
@@ -15,6 +15,17 @@ assert (
     context("nganh logistics", {"major": "Công nghệ thông tin"}, [])["profile_major"]
     == "Công nghệ thông tin"
 )
+legacy = {
+    "schedule": [
+        {
+            "lecturer": "TS. Lê Minh Tuấn",
+            "courseCode": "IT3042",
+            "course": "Hệ quản trị CSDL chuyên sâu (PostgreSQL)",
+        }
+    ]
+}
+assert "GV0103" in lookup("Ai dạy CSDL?", [], "student", legacy)[1]
+assert "GV0103" in lookup("Giảng viên nào dạy lớp mình?", [], "student", legacy)[1]
 sessions = [
     (
         "switch",
@@ -109,7 +120,7 @@ with client:
                     "mssv": "056204001234" if tag == "W20-S1" else "056205001234",
                     "name": "Demo",
                 }
-            streaming = n % 2 == 0 or tag == "anti"
+            streaming = n % 2 == 0
             res = client.post(
                 "/api/v1/chat/" + ("stream" if streaming else role), json=payload
             )
