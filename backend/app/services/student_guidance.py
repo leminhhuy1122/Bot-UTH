@@ -85,6 +85,47 @@ def guidance(q, history, student):
     certificate = re.search(
         "giay xac nhan (?:sinh vien|sv|dang hoc)|bang diem co (?:dau|xac nhan)", q
     )
+    # Pickup is an in-person destination. Only show the portal form for a
+    # separate request about filing online, never as the pickup location.
+    paper = re.search(
+        r"\b(?:giay to|loai giay|giay xac nhan|giay gioi thieu|giay chung nhan|"
+        r"ban giay|ban cung|ban sao van bang|bang diem (?:giay|ban cung|co dau|co xac nhan)|"
+        r"(?:lay|nhan|xin|cap) (?:ban sao )?(?:giay|bang diem))\b",
+        q,
+    )
+    pickup = re.search(
+        r"\b(?:lay|nhan o|den dau|o dau|cho nao|phong nao|co so nao|dia chi|"
+        r"lien he dau|noi cap|dang k[yi] va nhan|nhan ban giay|nhan ban cung|nhan giay|nhan bang diem)\b",
+        q,
+    )
+    follow_location = previous_paper and re.fullmatch(
+        r"(?:(?:con|the|vay|thi|em|minh|toi|den|phai|can|di|dang k[yi]|va|ban giay|ban cung) )*"
+        r"(?:lay|nhan|xin|dang k[yi]) (?:o |tai )?(?:dau|phong nao|co so nao)(?: vay| a| nhi)?",
+        q,
+    )
+    if (
+        (pickup and (paper or military) or follow_location or other)
+        and not re.search(
+            r"\b(?:mat khau|bao lau|may ngay|khi nao|may hom|le phi|nhap hoc|bao luu|nop ho so|nop giay|giay to gi|can nhung gi|mat the|cap lai the)\b",
+            q,
+        )
+        and (
+            not re.search(
+                r"\b(?:portal|tren cong|truc tuyen|online|muc nao|gui phieu)\b", q
+            )
+            or re.search(r"\b(?:ban cung|ban giay|da (?:gui|nop|dang k[yi]))\b", q)
+        )
+    ):
+        return (
+            "DOCUMENT_PICKUP",
+            "Bạn đến **Phòng Đào tạo tại Cơ sở 1 UTH** để đăng ký và nhận giấy tờ."
+            + (
+                " Khi đăng ký, hãy nói rõ cần giấy xác nhận sinh viên để bổ sung hồ sơ tạm hoãn nghĩa vụ quân sự."
+                if military
+                else ""
+            ),
+            None,
+        )
     how = re.search("xin|lay|o dau|lam sao|thu tuc|tao don|dang ky|cap giay", q)
     if (
         military and how or other or follow_paper or certificate and how
@@ -101,7 +142,7 @@ def guidance(q, history, student):
             "SERVICE",
             purpose
             + (
-                "\n\n- **Trực tiếp:** đến Phòng Đào tạo để được hướng dẫn theo loại giấy cần xin.\n"
+                "\n\n- **Trực tiếp:** đến Phòng Đào tạo tại Cơ sở 1 UTH để đăng ký và nhận giấy tờ.\n"
                 "- **Online:** đăng nhập Portal sinh viên → **Hỗ trợ trực tuyến**. Ghi tên giấy, mục đích sử dụng"
                 + (" (bổ sung hồ sơ tạm hoãn nghĩa vụ quân sự)" if military else "")
                 + ", chọn **Gửi phiếu yêu cầu** và lưu mã tiếp nhận để theo dõi."

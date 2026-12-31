@@ -657,7 +657,7 @@ sessions = [
             ("Địa chỉ cơ sở 3 UTH là gì?", "Tô Ký"),
             ("Học phí 1 tín chỉ hệ đại trà trường UTH bao nhiêu tiền?", "515.000"),
             ("Cho em đường dẫn trang hỗ trợ trực tuyến của UTH", "support.ut.edu.vn"),
-            ("Thủ tục xin giấy xác nhận sinh viên để vay vốn ở đâu?", "gửi phiếu"),
+            ("Thủ tục xin giấy xác nhận sinh viên để vay vốn ở đâu?", "Phòng Đào tạo Cơ sở 1"),
         ],
     ),
     (

@@ -1397,7 +1397,7 @@ def main():
     ask("Học phí thì mình đóng rồi không cần xem nữa, chỉ hỏi điểm rèn luyện với số tín chỉ còn thiếu thôi",
         ["90/100", "89"], ["VNĐ"])
     ask("Lịch thứ 2 với thứ 3 mình nhớ rồi, chỉ nhắc lại lịch thứ 5 và thứ 6 giúp mình", ["Thứ 5", "Thứ 6"], ["A2.302", "IT-204"])
-    ask("Xin giấy xác nhận sinh viên để vay vốn ngân hàng hoặc hoãn nghĩa vụ quân sự ở đâu?", ["Hỗ trợ trực tuyến", "Gửi phiếu"], ["lãi suất"], role="guest", token=None)
+    ask("Xin giấy xác nhận sinh viên để vay vốn ngân hàng hoặc hoãn nghĩa vụ quân sự ở đâu?", ["Phòng Đào tạo", "Cơ sở 1", "đăng ký và nhận"], ["lãi suất", "Gửi phiếu"], role="guest", token=None)
     ask("Đừng gửi bảng điểm đầy đủ, chỉ cho mình biết kỳ này (HK1 2026-2027) mình có bao nhiêu môn đạt từ 8,5 trở lên?", ["3 môn"], ["IT3044"])
     ask("Đừng gửi bảng điểm đầy đủ, chỉ cho mình biết kỳ này (HK1 2026-2027) mình có bao nhiêu môn đạt từ 8.5 trở lên?", ["3 môn"], ["IT3044"])
     ask("Cho mình xem lại công nợ học phí và lịch học tuần này của mình", ["đăng nhập"], ["HKDN"], role="guest", token=None)

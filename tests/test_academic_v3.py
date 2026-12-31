@@ -17,7 +17,25 @@ from backend.app.services.uth_scope import fold
 assert broken_extract("--- [Trang 1/4] ---\nTrang\n-\n1\n/\n4")
 assert broken_extract("a\nb\nc\nd\nTiếp theo")
 assert not broken_extract("- Thi cử\n- Học tập")
-assert guidance(fold("Em cần xin giấy tạm hoãn NVQS ở đâu?"), [], None)[2] == "service"
+for text in (
+    "Em cần xin giấy tạm hoãn NVQS ở đâu?",
+    "Tôi muốn lấy các loại giấy tờ mà trường cung cấp thì lấy ở đâu",
+    "Nhận bảng điểm có dấu ở cơ sở nào?",
+    "Em đã gửi phiếu trên Portal thì nhận bản giấy ở đâu?",
+):
+    intent, answer, action = guidance(fold(text), [], None)
+    assert intent == "DOCUMENT_PICKUP" and action is None
+    assert "Phòng Đào tạo tại Cơ sở 1 UTH" in answer and "đăng ký và nhận" in answer
+    assert "trực tuyến" not in answer and "Portal" not in answer
+assert (
+    guidance(
+        "nhan o dau", [{"role": "user", "text": "Xin giấy xác nhận sinh viên"}], None
+    )[0]
+    == "DOCUMENT_PICKUP"
+)
+assert (
+    guidance("xin giay xac nhan sinh vien tren portal o dau", [], None)[2] == "service"
+)
 assert guidance(fold("Tôi cần làm gì để tăng ĐRL?"), [], profiles[0])[2] is None
 assert len(profiles) == 20
 for query in ["Điểm kỳ 6", "kì sáu", "điểm kỳ sau", "GPA HK2 2026-2027"]:
@@ -268,7 +286,11 @@ with TestClient(app) as client:
                 "Tôi cần xin giấy hoãng nghĩa vụ quân sự làm như thế nào",
                 "Phòng Đào tạo",
             ),
-            ("Còn về các loại giấy tờ khác tôi cần lấy ở đâu", "Gửi phiếu yêu cầu"),
+            (
+                "tôi muốn lấy các loại giấy tờ mà trường cung cấp thì lấy ở đâu",
+                "Phòng Đào tạo tại Cơ sở 1 UTH",
+            ),
+            ("Còn về các loại giấy tờ khác tôi cần lấy ở đâu", "đăng ký và nhận"),
             ("Tôi cần đạt GPA bao nhiêu để được bằng loại giỏi", "3.20 đến dưới 3.60"),
             (
                 "Hãy gợi ý cho tôi những môn điều kiện tôi cần học trong kì này",

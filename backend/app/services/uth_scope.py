@@ -51,7 +51,7 @@ SCHOOL = re.compile(
     r"qua han|ho tro truc tuyen|gui yeu cau ho tro|phong thi|quy dinh|quy che|noi quy|thu tuc|ky luat|bao luu|phuc khao|hoc vu|hoc luc|tot nghiep|ra truong|"
     r"chuan dau ra|chuyen nganh|nganh hoc|nganh gi|nganh nao|dao tao|chuong trinh khung|ctk|tien quyet|"
     r"xet mien tieng anh|nop chung chi|gdtc|gdqp|quan su|the chat|hoc bong|mien giam|vay von|bhyt|bhtn|vssid|kham suc khoe|"
-    r"nghia vu quan su|nvqs|hoang? nghia vu|giay to|loai giay|giay khac|bang loai|giay xac nhan|giay gioi thieu|the sv|the sinh vien|dong phuc|thu vien|gui xe|giu xe|"
+    r"nghia vu quan su|nvqs|hoang? nghia vu|giay to|loai giay|giay khac|giay chung nhan|nhan ban giay|nhan giay|lay giay|xin giay|ban sao van bang|bang loai|giay xac nhan|giay gioi thieu|the sv|the sinh vien|dong phuc|thu vien|gui xe|giu xe|"
     r"ky tuc xa|ktx|clb|hien mau|tuyen sinh|xet tuyen|trung tuyen|hoc ba|nhap hoc|diem chuan|"
     r"ctsv|phong dao tao|phong cong tac|portal|cong sinh vien|cong phu huynh|cong thong tin|"
     r"admin studio|ai playground|thuc tap|hkdn|canh cao|xep loai|rot mon|no mon|truot mon|"
@@ -73,7 +73,7 @@ CONCEPT = re.compile(
     r"\b(?:tai sao|vi sao|giai thich|la gi|khai niem|nguyen ly|nhu the nao|so sanh|phan biet|khac nhau|vi du|dinh nghia|hoat dong ra sao|how does|what is|explain)\b"
 )
 FOLLOW = re.compile(
-    r"^(?:con |roi |the |vay |neu |ma |tai sao|bao nhieu|o dau|nhung |nhac lai|noi |mo |xem |chi |cho |doi |bot |tinh |thay |minh |co |ai |may |giup |khi |den |luc |duoc |em |toi |chau |tiep |hom |thu |cai |cau |giay |han |sau |phong |ngay |lam |chi tiet|goi y|\d)"
+    r"^(?:nhan |lay |xin |con |roi |the |vay |neu |ma |tai sao|bao nhieu|o dau|nhung |nhac lai|noi |mo |xem |chi |cho |doi |bot |tinh |thay |minh |co |ai |may |giup |khi |den |luc |duoc |em |toi |chau |tiep |hom |thu |cai |cau |giay |han |sau |phong |ngay |lam |chi tiet|goi y|\d)"
 )
 OFFICE = re.compile(
     r"\b(?:truong|uth|khoa|nganh|co so|campus|thay|co giao|tiet|mon|diem|lop|sv|sinh vien|phu huynh|lab|do an|bai tap|tieu luan|hoc|thi|giang duong|giay to|bo mon|tuyen|khoa luan|to hop|hoc vien|toeic|vstep|ielts|mos|clc|dai tra|van bang|cntt|sv5t|hoc duong|bieu mau|email|svvn|bao hiem|bao tri|mat the|du an|phong ban|website|fanpage|hotline|diem so|he thong|vien truong|hieu truong|chuyen khoan|thanh toan|sinh hoat|nghi tet|bao luu|doan truong|lich (?!su)|chay deadline|diem f|chua nop|dang cho cham|da nop|cau lac bo|bai nao|bai da|bai chua|mon do|[a-z]{2,5}\d{3,6})\b"
