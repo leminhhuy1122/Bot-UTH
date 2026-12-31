@@ -183,6 +183,19 @@ def quota(q):
     )
 
 
+def current_term(student):
+    return next(
+        (
+            t
+            for t in student.get("semestersGrades") or []
+            if re.search(
+                r"\b(?:hk|hoc k[iy]) *1 (?:nam hoc )?2026", fold(t.get("name", ""))
+            )
+        ),
+        None,
+    )
+
+
 def guidance(student):
     lines = [
         "**Học bổng KKHT mô phỏng · UTH Demo**",
@@ -194,16 +207,7 @@ def guidance(student):
         for level, gpa, score, _ in LEVELS
     )
     if student:
-        term = next(
-            (
-                t
-                for t in student.get("semestersGrades") or []
-                if re.search(
-                    r"\b(?:hk|hoc k[iy]) *1 (?:nam hoc )?2026", fold(t.get("name", ""))
-                )
-            ),
-            None,
-        )
+        term = current_term(student)
         conduct = student.get("trainingPoint")
         if term and term.get("gpa4") is not None and conduct is not None:
             gpa = term["gpa4"]
@@ -239,8 +243,16 @@ def followup(q, history):
     if (
         not history
         or history[-1].get("role") == "user"
-        or not fold(history[-1]["text"]).startswith(
+        or not (
+            "học bổng" in history[-1]["text"].lower()
+            and history[-1]["text"].endswith(f"({CURRENT} · Demo)")
+        )
+        and not fold(history[-1]["text"]).startswith(
             (
+                "chua du de xet hoc bong",
+                "chua du dieu kien xet hoc bong",
+                "co ban du dieu kien so bo de xet hoc bong",
+                "co chau du dieu kien so bo de xet hoc bong",
                 "hoc bong mo phong",
                 "hoc bong kkht mo phong",
                 "hoc bong tai nang doanh nghiep",
@@ -249,7 +261,7 @@ def followup(q, history):
         )
     ):
         return False
-    if COUNT.search(q) or CRITERIA.search(q):
+    if COUNT.search(q) or CRITERIA.search(q) or "thieu may tin chi" in q:
         return True
     if re.search(
         r"lich hoc|dang ky|mon hoc|hoc phan|diem|tot nghiep|hoc lai|tin chi|cong no|lich thi|hoc k[iy] doanh nghiep|giang vien|tuyen sinh|dong hoc phi",

@@ -371,6 +371,11 @@ async def respond(query, history, role, student, token, *, first_pass=None):
             "UTH V4" + (" / " + model if model else ""),
         ), memory
 
+    from .brief_answers import answer as brief_answer
+    short = brief_answer(query, history, student, role)
+    if short:
+        return reply(*short)
+
     from .scholarships import answer as scholarship_answer
     award = scholarship_answer(q, history, student)
     if award:
