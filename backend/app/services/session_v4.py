@@ -428,9 +428,9 @@ async def respond(query, history, role, student, token, *, first_pass=None):
     )
     if len(clauses) > 1 and not PRIVATE.search(q):
         items = [
-            advise(fold(c), history, student)
+            advise(fold(c), history, student, compact=True)
             if TOPIC.search(fold(c))
-            else lookup(c, history, role, student)
+            else lookup(c, history, role, student, compact=True)
             for c in clauses
         ]
         if all(items) and any(i[0] == "FACULTY" for i in items):

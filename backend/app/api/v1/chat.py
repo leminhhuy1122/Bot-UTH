@@ -83,6 +83,19 @@ def record_audit(db: Session, role: str, ip: str, query: str, pii: bool, intent:
     """
     async_record_audit(db=db, role=role, ip=ip, query=query, pii=pii, intent=intent, snippet=snippet, latency=latency)
 
+def _guest_privacy_reply(query: str) -> str:
+    from backend.app.services.uth_scope import fold
+
+    q = fold(query)
+    if re.search(r"dien thoai|sdt|zalo|so rieng", q) and re.search(r"\b(?:thay|co giao|giang vien|gv|ts|ths)\b", q):
+        return (
+            "Mình không cung cấp số điện thoại riêng của giảng viên. "
+            "Bạn có thể hỏi email công tác hoặc liên hệ văn phòng khoa.\n"
+            + GUEST_REFUSAL_MESSAGE
+        )
+    return GUEST_REFUSAL_MESSAGE
+
+
 def verify_and_filter_security(
     query: str,
     role: str,
@@ -222,9 +235,10 @@ def verify_and_filter_security(
     # 8. PII Guard cho khách
     if bot_config.get("enablePiiGuard", True):
         if role == "guest" and (is_pii_or_confidential_attempt(sanitized) or is_pii_or_confidential_attempt(normalized_input)):
-            record_audit(db, "guest", client_ip, sanitized, True, "PII_BLOCKED", GUEST_REFUSAL_MESSAGE, 2.0)
+            refusal = _guest_privacy_reply(sanitized)
+            record_audit(db, "guest", client_ip, sanitized, True, "PII_BLOCKED", refusal, 2.0)
             return {
-                "reply": GUEST_REFUSAL_MESSAGE,
+                "reply": refusal,
                 "intent": "PII_BLOCKED",
                 "confidence": 0.99,
                 "engine": "Security Shield (PII Guard)",
@@ -1967,7 +1981,7 @@ async def chat_guest(req: ChatRequest, request: Request, db: Session = Depends(g
         return {
             "success": True,
             "data": {
-                "reply": GUEST_REFUSAL_MESSAGE,
+                "reply": _guest_privacy_reply(effective_query),
                 "citations": [],
                 "mode": "guest",
                 "metadata": {"intent": "PII_BLOCKED", "confidence": 0.99, "engine": "Security Shield (PII Guard)", "latencyMs": int((time.time() - start) * 1000)}

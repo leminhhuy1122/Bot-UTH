@@ -100,7 +100,7 @@ def context(q, student, history):
     return {"profile_major": profile, "asked_majors": topic[:3]}
 
 
-def advise(q, history, student):
+def advise(q, history, student, *, compact=False):
     ctx = context(q, student, history)
     profile = ctx["profile_major"]
     targets = ctx["asked_majors"]
@@ -162,6 +162,21 @@ def advise(q, history, student):
         return (
             "UNAVAILABLE",
             "Mình chưa xác định được ngành cần tư vấn. Bạn cho biết tên đầy đủ của ngành nhé.",
+            None,
+        )
+    if (
+        compact
+        and len(majors) == 1
+        and not re.search(
+            "chuan bi|tu lien he|so sanh|tot nghiep|thu tuc|dieu kien|chi tiet|dang ky|tu chon",
+            q,
+        )
+    ):
+        major = majors[0]
+        area = PRACTICE[seed_catalogue()[major]["index"]]
+        return (
+            "INTERNSHIP",
+            f"Trong UTH Demo, HKDN ngành **{major}** kéo dài **3 đến 6 tháng** (12 tín chỉ). Hướng thực tập phù hợp gồm {area}.",
             None,
         )
     if direct and not re.search(

@@ -137,7 +137,7 @@ def course_match(q):
     return [r for r in directory() if (best, r) in scored]
 
 
-def lookup(query, history, role, student):
+def lookup(query, history, role, student, *, compact=False):
     q = fold(re.sub(r"\bthấy\b", "nhận ra", query, flags=re.IGNORECASE))
     named = selection(q)
     code = re.search(r"\bgv\d{4}\b", q)
@@ -409,6 +409,12 @@ def lookup(query, history, role, student):
     if own and not named and not ref:
         rows = [r for r in rows if teaches(r)]
     if not rows:
+        if compact:
+            return (
+                "UNAVAILABLE",
+                "Chưa tìm thấy người được hỏi trong danh bạ mô phỏng. Có thể tra lại bằng mã GV hoặc tên khoa.",
+                None,
+            )
         return (
             "UNAVAILABLE",
             MARKER
@@ -446,6 +452,16 @@ def lookup(query, history, role, student):
         )
     r = rows[0]
     label = f"{r['code']} · {MARKER}"
+    if compact and not re.search(
+        "chi tiet|day du|tat ca|lich tiep|gio tiep|hoc vi|van phong|co day", q
+    ):
+        courses = ", ".join(r["courses"].values())
+        mail = f" Email công tác mẫu là {r['mail']}." if "mail" in q else ""
+        return (
+            "FACULTY",
+            f"{r['title']} ({r['code']}, khoa {r['faculty']}) dạy {courses}.{mail}\n{MARKER}",
+            None,
+        )
     if (
         ref
         and "email" in q

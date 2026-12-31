@@ -137,6 +137,11 @@ def funding_options(query, q, student):
             reply += f" Tính cả phí khác, tổng cần đóng là **{debt + extra:,.0f} VNĐ**, còn thiếu **{extra - delta:,.0f} VNĐ**."
         health = sum(f["debtAmount"] for f in fees if (f.get("code") or "").upper().startswith("BHYT"))
         if health and re.search("bhyt|bao hiem y te", q) and available >= health:
+            if 0 <= delta < health and re.search("du dong|co du|du tra",q) and not re.search("uu tien|truoc hay|phuong an|so sanh|nen dong|neu dong|chi tiet",q):
+                result = f"Chưa đủ để đóng cả học phí và BHYT. Sau khi trả {debt:,.0f} VNĐ học phí, phần còn lại là **{delta:,.0f} VNĐ**. BHYT cần {health:,.0f} VNĐ nên còn thiếu **{health-delta:,.0f} VNĐ**."
+                if "phi khac" in q and extra > health:
+                    result += f" Nếu tính tất cả các khoản, tổng cần đóng là {debt+extra:,.0f} VNĐ, còn thiếu {extra-delta:,.0f} VNĐ."
+                return result + "\n\n"
             if 0 <= delta < health:
                 reply += f" Sau khi đóng học phí, bạn còn thiếu **{health - delta:,.0f} VNĐ** để đóng BHYT ({health:,.0f} VNĐ)."
             reply += f" Nếu đóng BHYT {health:,.0f} VNĐ trước thì còn {available - health:,.0f} VNĐ"
