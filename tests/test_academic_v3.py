@@ -11,6 +11,14 @@ profiles = json.loads(
 )
 from backend.app.services.term_advisor import resolve
 
+from backend.app.services.student_guidance import broken_extract, guidance
+from backend.app.services.uth_scope import fold
+
+assert broken_extract("--- [Trang 1/4] ---\nTrang\n-\n1\n/\n4")
+assert broken_extract("a\nb\nc\nd\nTiếp theo")
+assert not broken_extract("- Thi cử\n- Học tập")
+assert guidance(fold("Em cần xin giấy tạm hoãn NVQS ở đâu?"), [], None)[2] == "service"
+assert guidance(fold("Tôi cần làm gì để tăng ĐRL?"), [], profiles[0])[2] is None
 assert len(profiles) == 20
 both = resolve("Kì 1 và kỳ 2 tôi đã học các môn nào?", [], profiles[0])[1]
 assert "IT3041" in both and "IT2011" in both
@@ -232,6 +240,14 @@ with TestClient(app) as client:
     history = []
     for i, (msg, expected) in enumerate(
         [
+            ("Tôi cần làm những gì để tăng điểm rèn luyện", "Minh chứng"),
+            ("Nội quy trong trường học gồm những nội dung nào", "Thi cử"),
+            (
+                "Tôi cần xin giấy hoãng nghĩa vụ quân sự làm như thế nào",
+                "Phòng Đào tạo",
+            ),
+            ("Còn về các loại giấy tờ khác tôi cần lấy ở đâu", "Gửi phiếu yêu cầu"),
+            ("Tôi cần đạt GPA bao nhiêu để được bằng loại giỏi", "3.20 đến dưới 3.60"),
             (
                 "Hãy gợi ý cho tôi những môn điều kiện tôi cần học trong kì này",
                 "Giáo dục thể chất",

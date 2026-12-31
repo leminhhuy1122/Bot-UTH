@@ -670,7 +670,7 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
     // BẢO VỆ CHỐNG NHẦM LẪN: Tuyệt đối không sinh nút hành động cho lỗi kết nối, bảo mật, chào hoặc What-if
     const blockedIntents = [
       'IDOR_BLOCKED', 'INJECTION_BLOCKED', 'ABUSE_BLOCKED', 'PII_BLOCKED',
-      'RATE_LIMIT_EXCEEDED', 'BOT_CAPABILITIES', 'WHAT_IF_SIMULATION'
+      'RATE_LIMIT_EXCEEDED', 'BOT_CAPABILITIES', 'WHAT_IF_SIMULATION', 'CONDUCT', 'REGULATIONS'
     ];
     if (
       (intent && blockedIntents.includes(intent)) ||
@@ -769,11 +769,13 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
 
   // Formatting helper for rich text and lists
   const renderFormattedText = (raw: string) => {
-    const safeRaw = raw.replace(/javascript\s*:/gi, '');
+    const safeRaw = raw.normalize('NFC').replace(/javascript\s*:/gi, '')
+      .replace(/\r\n?/g, '\n').replace(/\n(?:[ \t]*\n){2,}/g, '\n\n').trim();
     const lines = safeRaw.split('\n');
     return lines.map((line, idx) => {
       const isBullet = /^\s*[-+*]\s+/.test(line);
-      const displayLine = isBullet ? line.replace(/^\s*[-+*]\s+/, '') : line;
+      const ordered = line.match(/^\s*(\d{1,2})[.)]\s+/);
+      const displayLine = line.replace(/^\s*(?:[-+*]|\d{1,2}[.)]|#{1,6})\s+/, '');
       const formattedLine = displayLine.split(/(\*\*.*?\*\*|`.*?`)/g).map((part, i) => {
         if (part.startsWith('**') && part.endsWith('**')) {
           return <strong key={i} className="font-bold text-slate-900">{part.slice(2, -2)}</strong>;
@@ -784,11 +786,12 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
         return part;
       });
 
-      if (isBullet) {
+      if (isBullet || ordered) {
         return (
-          <li key={idx} className="ml-4 list-disc text-slate-700 my-1 leading-relaxed">
-            {formattedLine}
-          </li>
+          <div key={idx} className="flex items-baseline gap-2 text-slate-700 leading-relaxed">
+            <span className="shrink-0 font-semibold text-teal-700">{ordered ? ordered[1] + '.' : '•'}</span>
+            <span className="min-w-0">{formattedLine}</span>
+          </div>
         );
       }
       if (line.trim() === '') {
@@ -1004,7 +1007,7 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
 
                       {/* Bubble */}
                       <div
-                        className={`rounded-2xl px-4 py-3 shadow-2xs leading-relaxed text-[13px] ${
+                        className={`rounded-2xl px-4 py-3 shadow-2xs leading-relaxed text-[14px] sm:text-[13px] [overflow-wrap:anywhere] [word-break:normal] [font-family:system-ui,sans-serif] ${
                           msg.sender === 'user'
                             ? 'bg-[#007062] text-white rounded-br-xs'
                             : 'bg-[#f4f7fb] border border-slate-100 text-slate-800 rounded-tl-xs'
@@ -1013,7 +1016,7 @@ export const UthBotWidget: React.FC<UthBotWidgetProps> = ({
                         {msg.sender === 'user' ? (
                           <p className="text-white whitespace-pre-wrap">{msg.text}</p>
                         ) : msg.text ? (
-                          <div className="space-y-1">{renderFormattedText(msg.text)}</div>
+                          <div lang="vi" className="space-y-1.5">{renderFormattedText(msg.text)}</div>
                         ) : (
                           <BotThinkingSkeleton />
                         )}

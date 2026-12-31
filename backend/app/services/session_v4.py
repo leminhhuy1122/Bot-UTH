@@ -371,6 +371,11 @@ async def respond(query, history, role, student, token, *, first_pass=None):
             "UTH V4" + (" / " + model if model else ""),
         ), memory
 
+    from .student_guidance import guidance
+    help_answer = guidance(q, history, student)
+    if help_answer:
+        return reply(*help_answer)
+
     from .term_advisor import resolve
     term_answer = resolve(query, history, student)
     if term_answer:

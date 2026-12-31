@@ -51,7 +51,7 @@ SCHOOL = re.compile(
     r"qua han|ho tro truc tuyen|gui yeu cau ho tro|phong thi|quy dinh|quy che|noi quy|thu tuc|ky luat|bao luu|phuc khao|hoc vu|hoc luc|tot nghiep|ra truong|"
     r"chuan dau ra|chuyen nganh|nganh hoc|nganh gi|nganh nao|dao tao|chuong trinh khung|ctk|tien quyet|"
     r"xet mien tieng anh|nop chung chi|gdtc|gdqp|quan su|the chat|hoc bong|mien giam|vay von|bhyt|bhtn|vssid|kham suc khoe|"
-    r"giay xac nhan|giay gioi thieu|the sv|the sinh vien|dong phuc|thu vien|gui xe|giu xe|"
+    r"nghia vu quan su|nvqs|hoang? nghia vu|giay to|loai giay|giay khac|bang loai|giay xac nhan|giay gioi thieu|the sv|the sinh vien|dong phuc|thu vien|gui xe|giu xe|"
     r"ky tuc xa|ktx|clb|hien mau|tuyen sinh|xet tuyen|trung tuyen|hoc ba|nhap hoc|diem chuan|"
     r"ctsv|phong dao tao|phong cong tac|portal|cong sinh vien|cong phu huynh|cong thong tin|"
     r"admin studio|ai playground|thuc tap|hkdn|canh cao|xep loai|rot mon|no mon|truot mon|"

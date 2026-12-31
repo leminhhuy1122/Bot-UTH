@@ -65,7 +65,9 @@ def get_current_kb(db: Session):
         from backend.app.api.v1.admin import knowledge_base as kb_refreshed
         kb = kb_refreshed
     from backend.app.core.security import private_demo_text
-    return [doc for doc in kb if doc.get("category") != "Dự án & Hệ thống"
+    from backend.app.services.student_guidance import broken_extract
+    return [doc for doc in kb if not broken_extract(doc.get("answer"))
+            and doc.get("category") != "Dự án & Hệ thống"
             and doc.get("id") not in {"proj-kb-11", "uth-proj-database"}
             and not private_demo_text(str(doc))]
 
