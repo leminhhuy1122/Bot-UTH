@@ -13,6 +13,20 @@ assert records(dict(profiles[0], classId="other")) is None
 assert "chưa" in statement(profiles[11]).lower()
 sessions = [
     (
+        "11",
+        "student",
+        [
+            ("Tôi có nhận được học bổng không?", "Chưa !1,500,000"),
+            ("Học bổng của trường là bao nhiêu?", "1.500.000 2.000.000 !đã"),
+            ("Tôi cần làm gì để đạt được điều kiện xét học bổng?", "14 2.18 0.62 rèn"),
+            ("Có mấy xuất học bổng cho 1 kì?", "120 !1,500,000"),
+            ("Kỳ trước có bao nhiêu suất?", "100 !120"),
+            ("Còn kỳ này thì sao?", "120 !100"),
+            ("Kỳ sau có bao nhiêu suất?", "Chưa !120"),
+            ("Còn tôi có nhận được học bổng không?", "Chưa !120"),
+        ],
+    ),
+    (
         "0",
         "student",
         [
@@ -56,6 +70,8 @@ sessions = [
         "2",
         "student",
         [
+            ("Tôi có nhận được học bổng không?", "đang xét chưa"),
+            ("Em cần làm gì để đạt điều kiện xét học bổng?", "LG4013 2.50 0.30"),
             ("Học bổng của mình hiện nay bao nhiêu?", "đang xét 2,000,000 chưa"),
             ("Đã nhận chưa?", "chưa xét"),
             ("Còn kỳ trước?", "Chưa HK2 !2,000,000"),
@@ -65,6 +81,7 @@ sessions = [
         "3",
         "student",
         [
+            ("Tôi có nhận được học bổng không?", "chờ 2,500,000"),
             ("Tôi có học bổng không?", "2,500,000 chờ"),
             ("Tổng cả hai kỳ?", "1,500,000 !4,000,000"),
         ],
@@ -73,6 +90,9 @@ sessions = [
         "guest",
         "guest",
         [
+            ("Học bổng của trường là bao nhiêu?", "1.500.000 !đăng"),
+            ("Có mấy suất học bổng cho một kỳ?", "120 60 40 20"),
+            ("Tôi cần làm gì để đạt được điều kiện xét học bổng?", "14 2.80 rèn"),
             ("UTH có những loại học bổng gì?", "Giỏi Xuất doanh"),
             ("Học bổng tài năng doanh nghiệp bao nhiêu tiền?", "15.000.000 20.000.000"),
             ("Học bổng của tôi đã nhận được bao nhiêu?", "đăng nhập !1,500,000"),
