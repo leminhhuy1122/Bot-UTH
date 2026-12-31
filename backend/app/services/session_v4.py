@@ -371,6 +371,11 @@ async def respond(query, history, role, student, token, *, first_pass=None):
             "UTH V4" + (" / " + model if model else ""),
         ), memory
 
+    from .response_style import short_policy
+    policy = short_policy(q, history, role, student)
+    if policy:
+        return reply(*policy)
+
     from .brief_answers import answer as brief_answer
     short = brief_answer(query, history, student, role)
     if short:
@@ -777,6 +782,17 @@ async def respond(query, history, role, student, token, *, first_pass=None):
     head = heading + ": " + summary(s, offers) + ".\n\n"
     if data and s.rate and s.rate != data["price"]:
         head += f"Đây là giả định theo đơn giá {s.rate:,} đ/TC. Hệ trong hồ sơ có đơn giá {data['price']:,} đ/TC.\n"
+    # A budget check is not a request to generate a full timetable.
+    if (s.credits and s.budget and (s.rate or data)
+        and not re.search("xep|lap lich|goi y|lich hoc|tranh|uu tien|mon nao|chon mon|lich dang ky|gioi han|toi da|rang buoc",q)
+        and (re.search(r"(?:dang ky|hoc) .* (?:voi|ngan sach) .* (?:khong|ko|k)$",q)
+            or (has and re.search(r"(?:doi sang|doi thanh|giam xuong|tang len) \d+ (?:tin chi|tc) thi sao",q)
+                and any("tinh rieng hoc phi" in fold(t["text"]) for t in history[-2:] if t["role"]!="user")))):
+        rate=s.rate or data["price"]
+        balance=s.budget-s.credits*rate
+        intro="Đủ ngân sách" if balance>=0 else "Chưa đủ ngân sách"
+        text=f"{intro} nếu tính riêng học phí. "+fees(s,rate)+" Việc đăng ký còn tùy lớp mở và điều kiện học phần."
+        return reply("TUITION",text,"course-registration",model,capsule)
     if (
         budget
         or (FEES.search(q) or tool == "fees" or "vao muc" in q)

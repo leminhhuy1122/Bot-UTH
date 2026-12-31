@@ -322,7 +322,9 @@ def lookup(query, history, role, student):
         and not (
             teacher
             and not ref
-            and not re.search(r"^(?:email|gio tiep|lich tiep|lien he)", q)
+            and not re.search(
+                r"^(?:email|gio tiep|lich tiep|lien he|(?:thay|co) tiep sinh vien)", q
+            )
         )
         and not re.search(r"biet (?:thay|co)|tra cuu|thong tin (?:thay|co)", q)
     ):
@@ -402,6 +404,36 @@ def lookup(query, history, role, student):
             None,
         )
     r = rows[0]
+    label = f"{r['code']} · {MARKER}"
+    if not re.search(r"(?:va|kem|chi tiet|ca hai)", q):
+        if (
+            student
+            and re.search(r"day (?:lop |cho )?(?:con|chau|minh|em|toi)", q)
+            and re.search("khong|ko$", q)
+        ):
+            if teaches(r):
+                return (
+                    "FACULTY",
+                    f"Có, {r['title']} có trong thời khóa biểu gần nhất.\n{label}",
+                    None,
+                )
+            return (
+                "FACULTY",
+                f"Chưa thấy {r['title']} trong thời khóa biểu của sinh viên.\n{label}",
+                None,
+            )
+        if re.search("email|e mail|hop thu", q):
+            return (
+                "FACULTY",
+                f"Email công tác mẫu của {r['title']} là {r['mail']}.\n{label}",
+                None,
+            )
+        if re.search("gio tiep|lich tiep|tiep sinh vien", q):
+            return (
+                "FACULTY",
+                f"Giờ tiếp sinh viên của {r['title']} là {r['hours']}.\n{label}",
+                None,
+            )
     text = [
         f"{MARKER} · **{r['title']}** ({r['code']})",
         f"Khoa {r['faculty']} · Bộ môn {r['department']}",

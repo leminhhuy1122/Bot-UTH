@@ -222,6 +222,16 @@ def lookup(q, s, day):
         and not has("phat|thu tuc|quy dinh|tre han")
     ):
         q = q.replace("csdl", "co so du lieu").replace("ctdl", "cau truc du lieu")
+        subject = re.search(r"(?:con sach|co sach|muon sach) (?:ve )?(.+?) (?:khong|ko|k)$",q)
+        if subject and not has("va |hoac |bao lau|gia |may cuon|co so |cs ?[123]"):
+            wanted=subject[1]
+            known=[b for b in data["books"] if " "+wanted+" " in " "+clean(b["title"])+" "]
+            available=[b for b in known if b["free"]]
+            if available:
+                return "Có. " + take(available,lambda b: f"{b['title']} · CS{b['campus']}, kệ {b['shelf']} · còn {b['free']} cuốn").lstrip("- ")+"\\nThư viện mô phỏng · mượn tối đa 14 ngày, 3 cuốn/lượt."
+            if known:
+                return "Hiện các bản trong thư viện mô phỏng đều đã được mượn."
+            return "Mình chưa tìm thấy tựa sách này trong thư viện mô phỏng. Bạn cho biết tên sách hoặc tác giả nhé."
         books = sorted(data["books"], key=lambda b: rank(b["title"]))
         if has("con sach|con cuon|con o dau"):
             books = [b for b in books if b["free"]]
@@ -264,6 +274,13 @@ def lookup(q, s, day):
     ):
         sites = {int(i) for i in re.findall(r"(?:co so |cs ?)([123])", q)} or {1, 2, 3}
         options = [x for x in data["dorm"] if x["campus"] in sites]
+        beds=re.search(r"\b(\d+) nguoi",q)
+        if len(sites)==1 and beds and re.search(r"con (?:phong|cho)|co (?:phong|cho)",q) and not has(r"\b(?:va|hay|hoac|so sanh|may phong)\b"):
+            room=next((x for x in options if x["beds"]==int(beds[1])),None)
+            if not room:
+                return f"Chưa có thông tin phòng {beds[1]} người tại CS{campus} trong dữ liệu mô phỏng."
+            lead=f"Còn **{room['free']} chỗ**" if room["free"] else "Hiện đã hết chỗ"
+            return f"{lead} ở phòng {room['beds']} người tại CS{campus}. Giá {room['rent']:,} đ/người/tháng, chưa gồm điện nước. (KTX mô phỏng · {day})"
         lines = [
             f"Ký túc xá mô phỏng ngày {day} · giá đ/người/tháng, chưa gồm điện nước."
         ]

@@ -86,6 +86,12 @@ def eligibility(q, student, owner):
 
 def answer(query, history, student, role):
     q = grants.fold(query)
+    relative = re.fullmatch(
+        r"(?:vay |the )?(?:con )?(?:lich hoc|thoi khoa bieu) (hom nay|ngay mai|mai)(?: thi sao)?",
+        q,
+    )
+    if relative:
+        q = relative[1] + " co lich hoc khong"
     if (
         history
         and history[-1].get("role") != "user"
@@ -107,7 +113,9 @@ def answer(query, history, student, role):
                         f"Còn thiếu **{missing} tín chỉ**. Nếu đã đăng ký đủ 14 tín chỉ, hãy nhờ khoa kiểm tra môn nào chưa cập nhật trên bảng điểm.",
                         None,
                     )
-    if len(q) > 200 or not POLAR.search(q):
+    if len(q) > 200 or not (
+        POLAR.search(q) or re.fullmatch(r"mon nao (?:em |toi |minh |chau )?bi rot", q)
+    ):
         return None
     owner = "cháu" if role == "parent" else "bạn"
     if "hoc bong" in q or "kkht" in q:
@@ -171,7 +179,7 @@ def answer(query, history, student, role):
         return "TUITION", text, "payment"
 
     if asks(
-        r"du (?:so )?(?:tin chi|tin|tc)(?: de)?(?: (?:xet )?tot nghiep| ra truong)?|du dieu kien (?:de )?(?:tot nghiep|ra truong)|tot nghiep duoc|ra truong duoc"
+        r"du (?:so )?(?:tin chi|tin|tc)(?: de)?(?: (?:xet )?tot nghiep| ra truong)?|du dieu kien (?:de )?(?:xet )?(?:tot nghiep|ra truong)|tot nghiep duoc|ra truong duoc"
     ):
         done, total = student.get("accumulatedCredits"), student.get("requiredCredits")
         if done is None or not total:
@@ -187,7 +195,7 @@ def answer(query, history, student, role):
         return "CREDITS", text, "curriculum"
 
     if asks(
-        r"(?:rot|truot|no|tach) mon(?: nao)?|mon nao (?:bi )?(?:rot|truot|chua dat)|mon (?:bi )?(?:rot|truot|chua dat)|diem f"
+        r"mon nao (?:em |toi |minh |chau )?bi rot|(?:rot|truot|no|tach) mon(?: nao)?|mon nao (?:bi )?(?:rot|truot|chua dat)|mon (?:bi )?(?:rot|truot|chua dat)|diem f"
     ):
         courses = student.get("coursesDetail") or []
         if re.search(r"k[iy] nay", q):
@@ -255,13 +263,13 @@ def answer(query, history, student, role):
         if not rows:
             return (
                 "SCHEDULE",
-                f"Chưa thấy buổi học nào ghi ngày {date:%d/%m/%Y}. Hãy kiểm tra lại lịch cập nhật trên cổng nhé.",
+                f"Chưa thấy buổi học nào ghi ngày {date:%d/%m/%Y} ({'hôm nay' if 'mai' not in q else 'ngày mai'}). Hãy kiểm tra lại lịch cập nhật trên cổng nhé.",
                 "full-schedule",
             )
         rows.sort(key=lambda x: x["time"])
         return (
             "SCHEDULE",
-            f"Có, ngày {date:%d/%m/%Y} có {len(rows)} buổi. "
+            f"Có, ngày {date:%d/%m/%Y} ({'hôm nay' if 'mai' not in q else 'ngày mai'}) có {len(rows)} buổi. "
             + " ".join(
                 f"{x['course']} lúc {x['time']}, phòng {x['room']}." for x in rows
             ),

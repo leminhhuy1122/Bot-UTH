@@ -164,6 +164,32 @@ def advise(q, history, student):
             "Mình chưa xác định được ngành cần tư vấn. Bạn cho biết tên đầy đủ của ngành nhé.",
             None,
         )
+    if direct and not re.search(
+        "so sanh|khac gi|tot nghiep|tttn|gioi thieu|vi tri|cong viec|chuan bi|o dau|lam gi",
+        q,
+    ):
+        if re.search("tu lien he|tu chon|tu tim", q):
+            return (
+                "INTERNSHIP",
+                "Có thể tự tìm doanh nghiệp phù hợp chuyên ngành. Hãy xin khoa duyệt vị trí trước khi nhận việc để được công nhận học kỳ doanh nghiệp (HKDN)."
+                + (
+                    " Thời lượng mô phỏng là 3 đến 6 tháng, 12 tín chỉ."
+                    if re.search("thang|bao lau|tin chi", q)
+                    else ""
+                ),
+                None,
+            )
+        if (
+            re.search(
+                "bao lau|may thang|bao nhieu thang|(?:may|bao nhieu) (?:tin chi|tc)", q
+            )
+            and not targets
+        ):
+            return (
+                "INTERNSHIP",
+                "Học kỳ doanh nghiệp (HKDN) thường kéo dài **3 đến 6 tháng**, tương ứng **12 tín chỉ** trong chương trình mô phỏng.",
+                None,
+            )
     lines = []
     if profile and profile not in majors:
         lines.append(

@@ -1,5 +1,6 @@
 from typing import Tuple, Optional, List, Dict, Any
 import logging
+from backend.app.services import response_style
 from backend.app.services.campus_demo import timetable
 from fastapi import APIRouter, HTTPException, Request, Depends, status
 from fastapi.responses import StreamingResponse
@@ -328,7 +329,7 @@ async def _public_reply(role: str, query: str, matched: list, config: dict) -> O
     if re.search(r"https?://|@|\d{8,}|chuyển khoản|học phí|mật khẩu|tài khoản mẫu|API key|token", question + " " + evidence, re.I):
         return None
     normalized = remove_accents(query.lower())
-    style = "Trả lời trực tiếp, giữ nguyên các điều kiện trong nguồn."
+    style = "Giữ nguyên các điều kiện trong nguồn."
     if re.search(r"ngan gon|tom tat|ngan thoi", normalized):
         style = "Tóm tắt trong một câu."
     elif re.search(r"tung buoc|huong dan|lam sao|the nao", normalized):
@@ -336,7 +337,7 @@ async def _public_reply(role: str, query: str, matched: list, config: dict) -> O
     instruction = build_personalized_system_prompt(role, question, matched_kb=[source], query_scope="GENERAL")
     try:
         reply = await asyncio.wait_for(generate_response(
-            prompt=f"{style}\n{question}", system_instruction=instruction, history=[],
+            prompt=f"{response_style.STYLE}\n{style}\n{question}", system_instruction=instruction, history=[],
             temperature=min(config.get("temperature", 0.3), 0.3),
             max_tokens=config.get("maxTokens", 220), role=role, use_cache=False,
         ), timeout=7.5)
@@ -1907,7 +1908,7 @@ async def _dialogue_result(query, history, role, student, kb, db, client_ip, sta
         answer = Answer("CLARIFY", "Mình đã bỏ qua phần bạn không cần. Bạn nói rõ hơn mục muốn xem nhé.")
     if not answer:
         return None
-    text = answer.text + agent_v2.reasoning_steps(choice, original_query, answer)
+    text = response_style.present(answer.text, original_query, role, student) + agent_v2.reasoning_steps(choice, original_query, answer)
     if role == "parent":
         text = dialogue_engine.parent_address(text, original_query, history)
     reply, changed = sanitize_ai_output(text, role=role, allowed_mssv=(student or {}).get("mssv"))
@@ -1981,6 +1982,7 @@ async def chat_guest(req: ChatRequest, request: Request, db: Session = Depends(g
     curated = find_curated_answer(effective_query)
     if curated:
         duration = int((time.time() - start) * 1000)
+        curated = {**curated, "reply": response_style.present(curated["reply"], sanitized_query, "guest")}
         record_audit(db, "guest", client_ip, sanitized_query, False, curated["intent"], curated["reply"], duration)
         return {
             "success": True,
@@ -2001,6 +2003,7 @@ async def chat_guest(req: ChatRequest, request: Request, db: Session = Depends(g
     fast_ans = find_fast_instant_answer(effective_query, current_kb, history=clean_history) if _allow_verbatim_faq(effective_query) else None
     if fast_ans:
         duration = int((time.time() - start) * 1000)
+        fast_ans = {**fast_ans, "reply": response_style.present(fast_ans["reply"], sanitized_query, "guest")}
         record_audit(db, "guest", client_ip, sanitized_query, False, fast_ans["intent"], fast_ans["reply"], duration)
         return {
             "success": True,
@@ -2041,6 +2044,7 @@ async def chat_guest(req: ChatRequest, request: Request, db: Session = Depends(g
         reply = get_guest_fallback_answer(effective_query, matched, history=clean_history)
 
     # Output Guardrail: Kiểm duyệt câu trả lời trước khi trả về khách
+    reply = response_style.present(reply, sanitized_query, "guest")
     reply, was_sanitized = sanitize_ai_output(reply, role="guest")
 
     duration = int((time.time() - start) * 1000)
@@ -2165,6 +2169,7 @@ async def chat_student(req: ChatRequest, request: Request, db: Session = Depends
     curated = find_curated_answer(effective_query, live_student_data)
     if curated:
         duration = int((time.time() - start) * 1000)
+        curated = {**curated, "reply": response_style.present(curated["reply"], sanitized_query, "student")}
         record_audit(db, "student", client_ip, sanitized_query, False, curated["intent"], curated["reply"], duration)
         return {
             "success": True,
@@ -2187,6 +2192,7 @@ async def chat_student(req: ChatRequest, request: Request, db: Session = Depends
         fast_ans = find_fast_instant_answer(effective_query, current_kb, is_personal_context=True, history=clean_history)
         if fast_ans:
             duration = int((time.time() - start) * 1000)
+            fast_ans = {**fast_ans, "reply": response_style.present(fast_ans["reply"], sanitized_query, "student")}
             record_audit(db, "student", client_ip, sanitized_query, False, fast_ans["intent"], fast_ans["reply"], duration)
             return {
                 "success": True,
@@ -2243,6 +2249,7 @@ async def chat_student(req: ChatRequest, request: Request, db: Session = Depends
         
     # Output Guardrail: Kiểm duyệt câu trả lời
     st_mssv = student_ctx.mssv if student_ctx else None
+    reply = response_style.present(reply, sanitized_query, "student")
     reply, was_sanitized = sanitize_ai_output(reply, role="student", allowed_mssv=st_mssv)
 
     duration = int((time.time() - start) * 1000)
@@ -2366,6 +2373,7 @@ async def chat_parent(req: ChatRequest, request: Request, db: Session = Depends(
     curated = find_curated_answer(effective_query, live_student_data)
     if curated:
         duration = int((time.time() - start) * 1000)
+        curated = {**curated, "reply": response_style.present(curated["reply"], sanitized_query, "parent")}
         record_audit(db, "parent", client_ip, sanitized_query, False, curated["intent"], curated["reply"], duration)
         return {
             "success": True,
@@ -2387,6 +2395,7 @@ async def chat_parent(req: ChatRequest, request: Request, db: Session = Depends(
         fast_ans = find_fast_instant_answer(effective_query, current_kb, is_personal_context=True, history=clean_history)
         if fast_ans:
             duration = int((time.time() - start) * 1000)
+            fast_ans = {**fast_ans, "reply": response_style.present(fast_ans["reply"], sanitized_query, "parent")}
             record_audit(db, "parent", client_ip, sanitized_query, False, fast_ans["intent"], fast_ans["reply"], duration)
             return {
                 "success": True,
@@ -2433,6 +2442,7 @@ async def chat_parent(req: ChatRequest, request: Request, db: Session = Depends(
         
     # Output Guardrail: Kiểm duyệt câu trả lời
     st_mssv = student_ctx.mssv if student_ctx else None
+    reply = response_style.present(reply, sanitized_query, "parent")
     reply, was_sanitized = sanitize_ai_output(reply, role="parent", allowed_mssv=st_mssv)
 
     duration = int((time.time() - start) * 1000)

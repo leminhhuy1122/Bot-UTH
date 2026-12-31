@@ -136,6 +136,9 @@ def allowed(text, history):
     q = fold(text)
     if prohibited(text):
         return False
+    from .response_style import continuation
+    if continuation(q, history) or re.fullmatch(r"(?:bo|me|bac|co|chu) cam on (?:chau|con|em)(?: nhe| nha| nhieu)*",q):
+        return True
     from .scholarships import followup
     if followup(q, history):
         return True

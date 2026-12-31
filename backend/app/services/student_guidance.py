@@ -34,6 +34,8 @@ def guidance(q, history, student):
         intro = (
             f"Điểm rèn luyện hiện tại là **{score}/100**. " if score is not None else ""
         )
+        if not re.search("chi tiet|day du|liet ke|tung muc|vi du",q):
+            return ("CONDUCT",intro+"Mở phiếu rèn luyện và xem mục nào còn thiếu điểm. Chọn hoạt động khoa có ghi nhận, chẳng hạn tình nguyện hoặc hội thảo. **Minh chứng** như ảnh điểm danh, giấy xác nhận cần nộp trước hạn tự đánh giá. Nếu đã tham gia mà chưa được cộng, hãy nhờ cố vấn kiểm tra.",None)
         return (
             "CONDUCT",
             intro
