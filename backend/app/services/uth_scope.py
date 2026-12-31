@@ -46,7 +46,7 @@ SCHOOL = re.compile(
     r"\b(?:hoc phi|tien hoc|cong no|no tien|dong tien|khoan phi|phi khac|tin chi|gpa|cpa|drl|ren luyen|"
     r"tich luy|may tin|bao nhieu tin|nop o dau|nop cho ai|no gi|email cua thay|so dien thoai|ket thuc luc|"
     r"thu (?:[2-7]|hai|ba|tu|nam|sau|bay)|chu nhat|ranh|trung ca|buoi sang|buoi chieu|buoi toi|"
-    r"tkb|lich hoc|lich thi|lich tuan|thoi khoa bieu|buoi hoc|tiet hoc|ca hoc|giang vien|co van|"
+    r"gv\d{4}|thay|co giao|co ay|co do|ai day|hoc vi|lich tiep|gio tiep|bo mon|danh ba khoa|tkb|lich hoc|lich thi|lich tuan|thoi khoa bieu|buoi hoc|tiet hoc|ca hoc|giang vien|co van|"
     r"deadline|elearning|lms|nop bai|han nop|nop tre|nop muon|dang ky|dkhp|hoc phan|hoc lai|cai thien|"
     r"qua han|ho tro truc tuyen|gui yeu cau ho tro|phong thi|quy dinh|quy che|noi quy|thu tuc|ky luat|bao luu|phuc khao|hoc vu|hoc luc|tot nghiep|ra truong|"
     r"chuan dau ra|chuyen nganh|nganh hoc|nganh gi|nganh nao|dao tao|chuong trinh khung|ctk|tien quyet|"
@@ -136,6 +136,13 @@ def allowed(text, history):
     q = fold(text)
     if prohibited(text):
         return False
+    from .faculty_directory import selection
+    from .major_advice import TOPIC, mentioned
+    if selection(q) or TOPIC.search(q) or re.search(r"\b(?:biet|tim|tra cuu) co \w+ \w+", q):
+        return True
+    if history and any(TOPIC.search(fold(t["text"])) for t in history[-10:] if t["role"]=="user"):
+        if mentioned(q) or re.search(r"nganh (?:minh|em|toi|do|nay|cua)|vi tri nao", q):
+            return True
     if re.search(
         r"\b(?:giai thich|vi du|noi lai|don gian hon|tiep tuc|lam tiep|con cau|cau tiep|neu co|neu chi)\b",
         q,

@@ -371,6 +371,16 @@ async def respond(query, history, role, student, token, *, first_pass=None):
             "UTH V4" + (" / " + model if model else ""),
         ), memory
 
+    from .major_advice import advise
+    advice = advise(q, history, student)
+    if advice:
+        return reply(*advice)
+
+    from .faculty_directory import lookup
+    lecturer = lookup(query, history, role, student)
+    if lecturer:
+        return reply(*lecturer)
+
     from .student_guidance import guidance
     help_answer = guidance(q, history, student)
     if help_answer:

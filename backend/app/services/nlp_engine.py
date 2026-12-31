@@ -1256,6 +1256,9 @@ def resolve_contextual_query(
     q_lower = raw_stripped.lower()
     q_norm = normalize_student_slang(remove_accents(q_lower))
     q_core = q_norm.strip(' ?!.,')
+    # A faculty directory request has its own subject. Do not inherit a grade lookup.
+    if re.search(r"\bgiang vien\b", q_core) and re.search(r"\b(?:khoa|danh ba|danh sach)\b", q_core):
+        return query, {"is_rewritten": False, "active_topic": None, "is_followup": False}
     primary_intent, active_topic, is_followup = resolve_conversation_intent(query, clean_hist)
     entities = _extract_recent_entities(clean_hist)
     last_course = entities['last_course']
