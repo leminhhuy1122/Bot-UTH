@@ -9,10 +9,31 @@ from backend.app.services.academic_dialogue import respond
 profiles = json.loads(
     Path("backend/data/students_seed.json").read_text(encoding="utf8")
 )
+from backend.app.services.term_advisor import resolve
+
 assert len(profiles) == 20
+both = resolve("Kì 1 và kỳ 2 tôi đã học các môn nào?", [], profiles[0])[1]
+assert "IT3041" in both and "IT2011" in both
+assert "IT3044" in resolve("Môn điều kiện kỳ tới ngành của mình?", [], profiles[0])[1]
+assert resolve("Em đang học năm 1, thư viện mở cửa mấy giờ?", [], profiles[0]) is None
+assert "9/12" in resolve("Kì 1 tôi đã đạt bao nhiêu tín?", [], profiles[2])[1]
+assert "HK2 2025–2026" in resolve("HK2 2025-2026 đã học môn nào?", [], profiles[0])[1]
+assert (
+    "Chưa có bảng điểm" in resolve("HK2 2030-2031 đã học môn nào?", [], profiles[0])[1]
+)
+assert "Năm 2 · HK2" in resolve("kì 2 năm hai có môn bắt buộc nào?", [], profiles[0])[1]
+assert resolve("kỳ này đã học môn nào?", [], None) is None
 for profile in profiles:
     data = snapshot(profile)
     assert len(data["terms"]) == 8
+    rows = [c for term in data["terms"] for c in term["courses"]]
+    assert len({c["code"] for c in rows}) == len(rows) == 51
+    assert all(c["prerequisites"] in {r["code"] for r in rows} | {""} for c in rows)
+    assert (
+        sum(c["credits"] for c in rows if not c["electiveGroup"])
+        == data["summary"]["totalCompulsoryCredits"]
+    )
+    assert len({c["electiveGroup"] for c in rows if c["electiveGroup"]}) == 3
     assert sum(t["totalCredits"] for t in data["terms"]) == profile["requiredCredits"]
     assert set(profile["upcomingCourses"]) <= {c["name"] for c in data["offers"]}
     assert len(data["offers"]) >= 3
@@ -211,6 +232,14 @@ with TestClient(app) as client:
     history = []
     for i, (msg, expected) in enumerate(
         [
+            (
+                "Hãy gợi ý cho tôi những môn điều kiện tôi cần học trong kì này",
+                "Giáo dục thể chất",
+            ),
+            ("Kì này tôi đã học các môn nào", "IT3041"),
+            ("Tôi đã hoàn thành được bao nhiêu tín trong kì 1 rồi", "13/13"),
+            ("Còn kỳ 2?", "HK2 2025–2026"),
+            ("Khung học kỳ 1 năm 3 có môn gì?", "Năm 3 · HK1"),
             ("Gợi ý cho tôi những môn cần đăng ký cho học kỳ sau", "Microservices"),
             ("nhưng mình chỉ có 12 triệu và bận thứ 6", "12,000,000"),
             ("bỏ môn thứ hai thì sao", "12,000,000"),
@@ -228,7 +257,7 @@ with TestClient(app) as client:
             "studentContext": {"name": p["name"], "mssv": p["mssv"]},
             "history": history,
         }
-        if i == 3:
+        if i and i % 3 == 0:
             import time
 
             time.sleep(2.1)

@@ -324,32 +324,43 @@ def frame_text(data, q, refs):
     if re.search(r"\bnam nhat\b", q) and not n:
         n = re.search("(dau)", "dau")
     electives = [c for c in rows if c["electiveGroup"]]
-    note = ""
-    if electives:
-        group = electives[0]["electiveGroup"]
-        options = [c for c in electives if c["electiveGroup"] == group]
-        required = options[0]["groupRequiredCredits"]
-        if required and all(c["credits"] == required for c in options):
-            note = (
-                f"Nhóm {group} chỉ cần **chọn 1 trong {len(options)} môn** ({required} TC): "
-                + " hoặc ".join(c["name"] for c in options)
-                + "."
-            )
-    if note and "tu chon" in q and not n and not re.search("tien quyet|bat buoc", q):
-        return note
+
+    def choices(courses):
+        groups = sorted({c["electiveGroup"] for c in courses if c["electiveGroup"]})
+        return "\n".join(
+            f"Nhóm {key} · **chọn 1 trong 2 môn**: "
+            + " hoặc ".join(c["name"] for c in courses if c["electiveGroup"] == key)
+            for key in groups
+        )
+
+    if (
+        electives
+        and "tu chon" in q
+        and not n
+        and not re.search("tien quyet|bat buoc", q)
+    ):
+        return choices(electives)
     if n and not "tien quyet" in q:
         num = {"mot": 1, "dau": 1, "hai": 2}.get(n[1], n[1])
         term = data["terms"][int(num) - 1]
         names = "\n".join(
-            f"- {c['name']} ({c['code']}, {c['credits']} TC)" for c in term["courses"]
+            f"- {c['name']} ({c['code']}, {c['credits']} TC) · {c['electiveGroup'] or 'bắt buộc'}"
+            for c in term["courses"]
         )
-        if note and any(c["electiveGroup"] for c in term["courses"]):
+        note = choices(term["courses"])
+        if note:
             names += "\n" + note
         return f"**{term['name']} theo khung {data['major']}** · {term['totalCredits']} TC\n{names}\nĐây là lộ trình chuẩn. Nếu bạn muốn xem môn thực tế đã học, cho mình biết năm học nhé."
     matched = [
-        c for c in rows
-        if norm(c["name"]) in q or norm(c["code"]) in q
-        or ("(" in c["name"] and len(base := norm(c["name"].split("(")[0])) >= 10 and base in q)
+        c
+        for c in rows
+        if norm(c["name"]) in q
+        or norm(c["code"]) in q
+        or (
+            "(" in c["name"]
+            and len(base := norm(c["name"].split("(")[0])) >= 10
+            and base in q
+        )
     ]
     if (
         not matched
@@ -369,7 +380,7 @@ def frame_text(data, q, refs):
         prefix = _forecast(data) if _asks_forecast(q) else ""
         return (
             prefix
-            + "Điều kiện theo chương trình khung:\n"
+            + "Điều kiện tiên quyết theo chương trình khung:\n"
             + "\n".join(
                 "- "
                 + x["name"]
@@ -403,7 +414,7 @@ def frame_text(data, q, refs):
         f"Khung **{data['major']}** gồm {summary['totalRequiredCredits']} TC, đã tích lũy {data['accumulated']} TC. "
         f"Chi tiết điểm hiện đối soát được {data['reconciled']} TC.\n"
         + "\n".join(
-            f"- HK{t['semesterNumber']}: "
+            f"- HK{t['semesterNumber']} (năm {(t['semesterNumber'] + 1) // 2}, kỳ {1 + (t['semesterNumber'] - 1) % 2}): "
             + ", ".join(c["name"] for c in t["courses"][:2])
             + "…"
             for t in data["terms"]

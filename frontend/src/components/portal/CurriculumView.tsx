@@ -146,12 +146,13 @@ function AcademicView({onBackToDashboard,data}: CurriculumViewProps & {data:Acad
               <h1 className="text-base sm:text-lg font-bold text-slate-800 tracking-tight flex items-center gap-2">
                 Chương trình khung
                 <span className="text-xs font-normal text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
-                  Ngành Công nghệ thông tin
+                  Ngành {data.major}
                 </span>
               </h1>
             </div>
           </div>
 
+          <p className="text-xs text-slate-600">Khung mô phỏng theo năm học. Xem Bảng điểm để biết các môn đã học thực tế. Mỗi nhóm tự chọn chỉ tính tín chỉ một lần.</p>
           {/* Ô tìm kiếm & Bộ lọc trạng thái */}
           <div className="flex flex-wrap items-center gap-2.5 text-xs">
             <div className="relative flex-1 sm:w-64">
@@ -226,6 +227,7 @@ function AcademicView({onBackToDashboard,data}: CurriculumViewProps & {data:Acad
                         <div className="flex items-center justify-center relative">
                           <span className="font-bold text-[#c8102e] text-center tracking-tight text-[13px] sm:text-sm">
                             {semester.name}
+                            {!!semester.conditions?.length && <small className="block text-slate-600 font-normal">Điều kiện riêng · {semester.conditions.join(", ")} (ngoài tổng TC)</small>}
                           </span>
                           <span className="absolute right-0 text-slate-400 group-hover:text-[#c8102e] transition-colors p-1">
                             {isExpanded ? (
@@ -270,7 +272,9 @@ function AcademicView({onBackToDashboard,data}: CurriculumViewProps & {data:Acad
                             <td className="py-2 sm:py-2.5 px-3 sm:px-6 border-r border-slate-200 font-medium text-slate-800">
                               <div className="flex items-center gap-2">
                                 <span className="w-1.5 h-1.5 rounded-full bg-teal-600/70 inline-block shrink-0" />
-                                <span>{course.name}</span>
+                                <span>{course.name}
+                                  <small className="block text-slate-500">{course.electiveGroup ? "Tự chọn · chọn 1 trong nhóm" : "Bắt buộc"}</small>
+                                </span>
                               </div>
                             </td>
 

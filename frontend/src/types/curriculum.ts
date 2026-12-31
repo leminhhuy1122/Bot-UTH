@@ -11,6 +11,7 @@ export interface CurriculumCourse {
 }
 
 export interface CurriculumSemester {
+  conditions?: string[];
   semesterNumber: number;
   name: string;
   totalCredits: number;

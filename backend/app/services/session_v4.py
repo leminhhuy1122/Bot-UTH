@@ -371,6 +371,11 @@ async def respond(query, history, role, student, token, *, first_pass=None):
             "UTH V4" + (" / " + model if model else ""),
         ), memory
 
+    from .term_advisor import resolve
+    term_answer = resolve(query, history, student)
+    if term_answer:
+        return reply(*term_answer)
+
     if (
         token
         and re.search(

@@ -55,7 +55,7 @@ SCHOOL = re.compile(
     r"ky tuc xa|ktx|clb|hien mau|tuyen sinh|xet tuyen|trung tuyen|hoc ba|nhap hoc|diem chuan|"
     r"ctsv|phong dao tao|phong cong tac|portal|cong sinh vien|cong phu huynh|cong thong tin|"
     r"admin studio|ai playground|thuc tap|hkdn|canh cao|xep loai|rot mon|no mon|truot mon|"
-    r"hoc ky|hoc ki|hk[123]?|nam hoc|khoa hoc cua|hoc vuot|chuyen truong|turnitin|shct|tvs90|"
+    r"k[iy] (?:nay|truoc|sau|[1-8])|mon (?:dieu kien|bat buoc|tu chon|chuyen nganh)|hoc ky|hoc ki|hk[123]?|nam hoc|khoa hoc cua|hoc vuot|chuyen truong|turnitin|shct|tvs90|"
     r"authenticator|que quan|ho so|mssv|khen thuong|ngoai khoa|ngay sinh|noi sinh|nghi hoc|cam thi|"
     r"diem (?:mon|thi|danh|so|tong ket|trung binh|tich luy|giua ky|cuoi ky|cua|he|ren luyen)|"
     r"bang diem|ket qua hoc tap|diem chung|ket qua thi|hoc tap|chuyen can|di hoc|hoc o dau|"

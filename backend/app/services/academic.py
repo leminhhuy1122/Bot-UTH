@@ -8,7 +8,7 @@ from functools import lru_cache
 from itertools import product
 from pathlib import Path
 
-VERSION = "uth-v3.1"
+VERSION = "uth-v3.2"
 COMMON = """Triết học Mác - Lênin|Giải tích 1|Tin học đại cương|Tiếng Anh 1|Pháp luật đại cương|Kỹ năng học đại học
 Kinh tế chính trị|Đại số tuyến tính|Tiếng Anh 2|Vật lý đại cương|Kỹ năng giao tiếp|Xác suất thống kê
 Chủ nghĩa xã hội khoa học|Tư tưởng Hồ Chí Minh|Tiếng Anh 3|Phương pháp nghiên cứu khoa học|Quản trị dự án|Khởi nghiệp
@@ -36,6 +36,28 @@ TRACKS = [
     "Mạch điện|Xử lý tín hiệu số|Truyền thông số|Anten",
     "Dự toán xây dựng|Quản lý hợp đồng|Kinh tế công trình|Đấu thầu",
     "Xử lý nước thải|Môi trường đô thị|Kiểm soát khí thải|Quan trắc môi trường",
+]
+SPECIALTIES = [
+    "Hệ thống phân tán|Kỹ thuật phần mềm|Lập trình mạng|Kho dữ liệu|Thiết kế API|Quản trị Linux|Đồ họa máy tính|Điện toán biên|Truy xuất thông tin|Phát triển trò chơi|Hệ thống nhúng|Dữ liệu lớn",
+    "Mẫu thiết kế|Kỹ thuật yêu cầu|Quản trị mã nguồn|Tích hợp hệ thống|Đo lường phần mềm|Kiểm thử hiệu năng|Thiết kế API|Phát triển đa nền tảng|Bảo trì phần mềm|Quản trị Agile|Trải nghiệm người dùng|Phần mềm nhúng",
+    "Dự báo nhu cầu|Quản trị nhà cung cấp|Logistics ngược|Kho lạnh|Hệ thống WMS|Thiết kế mạng lưới kho|Tối ưu tuyến giao hàng|Chứng từ xuất nhập khẩu|Logistics xanh|Quản trị đơn hàng|Phân phối bán lẻ|Quản lý đội xe",
+    "Quản lý đội xe|Định giá cước|Kinh tế vận tải|Tổ chức tuyến xe|Quản lý bến xe|Quản trị hành khách|Phân tích thị trường vận tải|Vận tải đô thị|Kế toán vận tải|Chăm sóc khách hàng|Kinh doanh vé điện tử|Quản trị rủi ro vận tải",
+    "Điện ô tô|Hộp số tự động|Động lực học xe|Hệ thống phanh ABS|Điều khiển động cơ|Thiết kế thân vỏ|Kiểm định xe|Bảo dưỡng ô tô|Quản lý xưởng|Hệ thống lái|Điều hòa ô tô|Mạng CAN",
+    "Điện tử công suất|Điều khiển số|Truyền động điện|Mạng công nghiệp|Điều khiển quá trình|Thiết kế SCADA|Thủy khí tự động|Thị giác robot|Biến tần|Vi điều khiển|Điều khiển tối ưu|Nhà máy số",
+    "Dẫn tàu|Luật tránh va|Ổn định tàu|Thông tin vô tuyến biển|Trực ca boong|La bàn con quay|Xếp hàng trên tàu|Tìm kiếm cứu nạn|Lập tuyến hành trình|Hoa tiêu hàng hải|Tiếng Anh buồng lái|Quản lý thuyền viên",
+    "Trắc địa|Bê tông cốt thép|Nền móng cầu|Thiết kế nút giao|Kết cấu thép|Thi công mặt đường|Cầu dây văng|Kiểm định cầu|Đường cao tốc|Thoát nước đường|Bảo trì đường bộ|Mô hình BIM cầu",
+    "Điều độ cầu bến|Thiết bị nâng|Khai thác cảng cạn|An toàn bến cảng|Điều hành cổng cảng|Vận hành bãi lạnh|Năng suất cảng|Cảng xanh|Chứng từ cảng|Quản lý luồng tàu|Bảo trì thiết bị cảng|Dịch vụ đại lý tàu",
+    "Quản trị định danh|Bảo mật hệ điều hành|An toàn cơ sở dữ liệu|Giám sát an ninh|Bảo vệ dữ liệu|Kiểm toán hệ thống|An toàn ứng dụng web|Quản lý sự cố|Bảo mật di động|Chính sách an toàn thông tin|An toàn IoT|Kiến trúc mạng an toàn",
+    "Thị trường cước biển|Tài chính tàu biển|Bảo hiểm hàng hải|Kinh tế đội tàu|Đại lý hàng hải|Giao dịch quốc tế|Quản trị tuyến tàu|Kinh tế biển xanh|Quản lý chi phí tàu|Thanh toán quốc tế|Phân tích đầu tư tàu|Dịch vụ môi giới tàu",
+    "Nguyên lý máy|Dung sai lắp ghép|Truyền động servo|Khí nén|Vi xử lý|Thiết kế cơ khí|Công nghệ chế tạo|Thực hành robot|Đo lường cơ khí|Bảo trì máy|Điều khiển chuyển động|Sản xuất linh hoạt",
+    "Vận tải hàng không|Vận tải thủy nội địa|Điều phối container|Ga liên vận|Đại lý giao nhận|Chứng từ liên vận|Vận tải xuyên biên giới|Kho ngoại quan|Hành lang vận tải|Định giá liên vận|Bảo hiểm hàng hóa|Quản lý trung chuyển",
+    "Đại số cho AI|Thống kê ứng dụng|Học sâu|Trực quan hóa dữ liệu|Hệ gợi ý|Xử lý tiếng nói|Phân tích chuỗi thời gian|Kỹ thuật dữ liệu|Triển khai mô hình|Tối ưu số|Học tăng cường|Đạo đức AI",
+    "Lý thuyết tàu|Vẽ tuyến hình|Sức cản tàu|Chân vịt tàu thủy|Máy tàu|Công nghệ hàn tàu|Ổn định tàu|Vật liệu đóng tàu|Đăng kiểm tàu|Bố trí chung tàu|Tàu cao tốc|Thiết kế tàu xanh",
+    "Thủy văn|Cơ học đất|Động lực sóng|Công trình ven bờ|Nạo vét luồng|Đập tràn|Xói lở bờ|Mô hình thủy lực|Địa kỹ thuật biển|Công trình chỉnh trị sông|Thiết kế kè|Quản lý lưu vực",
+    "Quản lý gian hàng|Phân tích hành vi mua|Vận hành sàn số|Quản trị đơn hàng|Bán hàng đa kênh|Kho thông minh|Thiết kế website bán lẻ|Quảng cáo trực tuyến|Quản lý đổi trả|Chăm sóc khách hàng số|Dự báo đơn hàng|Luật thương mại điện tử",
+    "Điện tử tương tự|Vi ba|Kỹ thuật số|Ghép kênh|Thông tin di động|Mạng cảm biến|Lý thuyết truyền tin|Thiết kế mạch in|Đo kiểm vô tuyến|Thông tin vệ tinh|Định vị vệ tinh|Mạng 5G",
+    "Bóc tách khối lượng|Định mức xây dựng|Kế toán xây lắp|Tài chính dự án|Quản trị tiến độ|Phân tích đầu tư|Kiểm soát chi phí|Quản lý vật tư|Thanh quyết toán|Giám sát thi công|Rủi ro dự án|BIM chi phí",
+    "Hóa môi trường|Vi sinh môi trường|Cấp nước đô thị|Chất thải rắn|Đánh giá tác động môi trường|Ô nhiễm tiếng ồn|Thoát nước đô thị|Kiểm kê phát thải|Giao thông xanh|Phục hồi đất|Xử lý khí thải|Quản lý chất lượng nước",
 ]
 EXTRA = [
     "Cơ sở ngành",
@@ -110,7 +132,9 @@ def seed_catalogue():
         track = TRACKS[i].split("|")
         result[p["major"]] = {
             "index": i,
-            "topics": track + [t + " – " + p["major"] for t in EXTRA],
+            "topics": track
+            + SPECIALTIES[i].split("|")
+            + [t + " – " + p["major"] for t in EXTRA],
         }
     return result
 
@@ -132,7 +156,11 @@ def snapshot(s, day=None, catalog=None):
     dates = calendar(year)
     window = next(t for t in dates if t["term"] == upcoming)
     idx = spec["index"]
-    price = CLC_RATE if "chat luong cao" in clean(s.get("trainingType", "")) else STANDARD_RATE
+    price = (
+        CLC_RATE
+        if "chat luong cao" in clean(s.get("trainingType", ""))
+        else STANDARD_RATE
+    )
     total = int(s.get("requiredCredits") or 145)
     records = {}
     for term in reversed(s.get("semestersGrades") or []):
@@ -193,6 +221,18 @@ def snapshot(s, day=None, catalog=None):
                 "planned": name in future,
             }
         )
+    # Keep both transcript blocks and the projected courses in separate terms.
+    if len(grades) == 8 and len(future) <= 4:
+        for n, slots in enumerate(
+            (
+                (18, 23, 24, 25, 26, 27),
+                (19, 20, 28, 29, 30, 31),
+                (21, 22, 32, 33, 34, 35),
+            ),
+            4,
+        ):
+            for slot in slots:
+                rows[slot]["term"] = n
     diff = total - sum(c["credits"] for c in rows)
     adjustable = [
         c
@@ -207,15 +247,51 @@ def snapshot(s, day=None, catalog=None):
     elective = rows[-1]
     elective.update(electiveGroup="TC01", groupRequiredCredits=elective["credits"])
     rows.append(dict(elective, code=f"V{idx + 1:02}049", name="Seminar – " + major))
+    # Alternatives share a credit quota. Keep the original demo course IDs stable.
+    for number, slot in enumerate((23, 41), 2):
+        base = rows[slot]
+        base.update(
+            electiveGroup=f"TC{number:02}", groupRequiredCredits=base["credits"]
+        )
+        rows.append(
+            dict(
+                base,
+                code=f"V{idx + 1:02}{48 + number:03}",
+                name="Thực hành " + base["name"],
+            )
+        )
+    elective_total = sum(rows[i]["credits"] for i in (23, 41, 47))
+    for i, source in (
+        (8, 3),
+        (14, 8),
+        (19, 18),
+        (20, 18),
+        (21, 18),
+        (22, 20),
+        (38, 19),
+        (39, 20),
+        (40, 21),
+        (42, 38),
+        (43, 39),
+        (44, 40),
+    ):
+        if not rows[i]["previousGrade"]:
+            rows[i]["prerequisites"] = rows[source]["code"]
+    conditions = {
+        1: ["Giáo dục thể chất 1"],
+        2: ["Giáo dục thể chất 2", "Giáo dục quốc phòng và an ninh"],
+        3: ["Giáo dục thể chất 3"],
+    }
     terms = []
     for n in range(1, 9):
         group = [c for c in rows if c["term"] == n]
         terms.append(
             {
                 "semesterNumber": n,
-                "name": f"Học kỳ {n}",
+                "name": f"Năm {(n + 1) // 2} · HK{1 + (n - 1) % 2} (kỳ {n} trong khung)",
                 "totalCredits": sum(c["credits"] for c in group[:6]),
                 "courses": group,
+                "conditions": conditions.get(n, []),
             }
         )
     candidates = [c for c in rows if c["status"] == "Chưa đạt"] + [
@@ -243,6 +319,8 @@ def snapshot(s, day=None, catalog=None):
             if k == len(candidates) - 1
             else ""
         )
+        if c["planned"] and k == 2 and len(passed) > 4:
+            pre = passed[-1]
         c["prerequisites"] = pre
         classes = []
         for option in range(3):
@@ -303,8 +381,8 @@ def snapshot(s, day=None, catalog=None):
         "offers": offers,
         "summary": {
             "totalRequiredCredits": total,
-            "totalCompulsoryCredits": total - elective["credits"],
-            "totalElectiveCredits": elective["credits"],
+            "totalCompulsoryCredits": total - elective_total,
+            "totalElectiveCredits": elective_total,
         },
         "reconciled": sum(c["credits"] for c in rows if c["isPassed"]),
         "accumulated": int(s.get("accumulatedCredits") or 0),
