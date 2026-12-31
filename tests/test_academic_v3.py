@@ -20,6 +20,14 @@ assert not broken_extract("- Thi cử\n- Học tập")
 assert guidance(fold("Em cần xin giấy tạm hoãn NVQS ở đâu?"), [], None)[2] == "service"
 assert guidance(fold("Tôi cần làm gì để tăng ĐRL?"), [], profiles[0])[2] is None
 assert len(profiles) == 20
+for query in ["Điểm kỳ 6", "kì sáu", "điểm kỳ sau", "GPA HK2 2026-2027"]:
+    preview = resolve(query, [], profiles[0])[1]
+    assert "Microservices" in preview and not any(
+        t in preview for t in ("/10", "GPA", "CPA", "đã đạt")
+    ), preview
+sequence = resolve("Xem các kỳ 3, 4, 5 và 6", [], profiles[0])[1]
+assert all(f"Kỳ {n}" in sequence for n in (3, 4, 5, 6))
+
 both = resolve("Kì 1 và kỳ 2 tôi đã học các môn nào?", [], profiles[0])[1]
 assert "IT3041" in both and "IT2011" in both
 assert "IT3044" in resolve("Môn điều kiện kỳ tới ngành của mình?", [], profiles[0])[1]
@@ -34,6 +42,15 @@ assert resolve("kỳ này đã học môn nào?", [], None) is None
 for profile in profiles:
     data = snapshot(profile)
     assert len(data["terms"]) == 8
+    dec = snapshot(profile, date(2026, 12, 31))
+    assert dec["currentPosition"] == 5
+    assert [t["phase"] for t in dec["terms"][3:6]] == [
+        "Đã qua",
+        "Đang học",
+        "Chưa học tới",
+    ]
+    assert snapshot(profile, date(2027, 2, 1))["currentPosition"] == 6
+    assert "transcriptName" not in dec["terms"][5]
     rows = [c for term in data["terms"] for c in term["courses"]]
     assert len({c["code"] for c in rows}) == len(rows) == 51
     assert all(c["prerequisites"] in {r["code"] for r in rows} | {""} for c in rows)
@@ -240,6 +257,11 @@ with TestClient(app) as client:
     history = []
     for i, (msg, expected) in enumerate(
         [
+            ("Hiện tại tôi đang học ở kì nào", "kỳ 5"),
+            ("Kì 3 có môn gì", "Chưa có bảng điểm"),
+            ("Kì 4 thì sao", "IT2011"),
+            ("Xem điểm kỳ 5", "9.16/10"),
+            ("Cho mình xem điểm kì 6", "Môn dự kiến"),
             ("Tôi cần làm những gì để tăng điểm rèn luyện", "Minh chứng"),
             ("Nội quy trong trường học gồm những nội dung nào", "Thi cử"),
             (
@@ -293,6 +315,8 @@ with TestClient(app) as client:
             )
         )
         assert expected in text, (msg, text)
+        if "kì 6" in msg:
+            assert "Microservices" in text and "GPA" not in text and "/10" not in text
         assert "Admin@" not in text
         history.extend([{"role": "user", "text": msg}, {"role": "model", "text": text}])
 print(

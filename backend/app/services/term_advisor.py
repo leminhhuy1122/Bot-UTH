@@ -93,10 +93,136 @@ def advise(data, index, q, number, current, courses):
     return "\n".join(lines)
 
 
+def sequence_query(q, student):
+    asks_position = re.search(
+        r"\b(?:dang (?:hoc |o |hoc o |hoc den )*|hien tai .{0,26}|bay gio .{0,26})ky (?:thu )?(?:nao|may)\b",
+        q,
+    )
+    next_marks = re.search(r"\b(?:ky (?:toi|sau)|hk[12] 20\d\d)\b", q) and re.search(
+        r"\b(?:diem|gpa|cpa|ket qua hoc tap)\b", q
+    )
+    if "khung" in q and not asks_position:
+        return None
+    # "kỳ 3, 4, 5 và 6" and "từ kỳ 3 đến kỳ 6" are program positions.
+    positions = []
+    for group in re.finditer(r"\bhk([1-8])\b((?: (?:va |den )?(?:hk)?[1-8]\b)*)", q):
+        start = int(group[1])
+        positions.append(start)
+        for join, value in re.findall(r" (va |den )?(?:hk)?([1-8])\b", group[2]):
+            end = int(value)
+            if join == "den " and end > start:
+                positions.extend(range(start + 1, end))
+            positions.append(end)
+            start = end
+    positions = list(dict.fromkeys(positions))
+    if not asks_position and not positions and not next_marks:
+        return None
+    if re.search(
+        r"hoc phi|hoc bong|lich thi|lich hoc|bai tap|hoc lai|trung lich|dang ky|tien quyet|bao nhieu ky|may ky|tinh thu|gia su|neu |trung binh can",
+        q,
+    ):
+        return None
+    if (
+        not asks_position
+        and not next_marks
+        and (
+            re.search(r"nam (?:thu )?(?:nhat|mot|hai|ba|tu|[1-4])\b", q)
+            or max(positions) <= 2
+            and "thu tu" not in q
+        )
+    ):
+        return None
+    data = academic.snapshot(student)
+    if not data:
+        return None
+    active = data["currentPosition"]
+    if next_marks and not asks_position:
+        if not active or active >= 8 or "hè" in data["upcoming"]:
+            return None
+        if positions and normal(data["upcoming"])[:8] not in q:
+            return None
+        positions = [active + 1]
+    if asks_position:
+        if not active:
+            return (
+                "CURRENT_TERM",
+                f"Hiện là **{data['current']}**. Chưa đủ dữ liệu để xác định kỳ thứ mấy trong khung.",
+                "curriculum",
+            )
+        positions = [active]
+    lines = []
+    shown = False
+    for pos in positions:
+        t = data["terms"][pos - 1]
+        phase = t.get("phase", "Theo khung")
+        title = f"**Kỳ {pos} · Năm {(pos + 1) // 2} · HK{1 + (pos - 1) % 2}**"
+        if asks_position:
+            title = f"Hiện đang học **{data['current']}**, tương ứng **kỳ {pos}** trong khung mô phỏng ngành {data['major']}."
+        else:
+            title += " · " + phase
+        record = next(
+            (
+                r
+                for r in student.get("semestersGrades", [])
+                if r.get("name") == t.get("transcriptName")
+            ),
+            None,
+        )
+        if record and phase in ("Đang học", "Đã qua"):
+            shown = True
+            if not asks_position:
+                title += f"\n{record['name']}"
+            title += f"\nĐã đạt **{record['passedCredits']}/{record['registeredCredits']} tín chỉ**."
+            if record.get("gpa4") is not None:
+                title += f" GPA kỳ này **{record['gpa4']}/4**."
+            rows = []
+            for c in record["courses"]:
+                mark = (
+                    f"{c['score10']}/10"
+                    if c.get("score10") is not None
+                    else "Chưa có điểm"
+                )
+                rows.append(f"- {c['name']} ({c['code']}) · {mark}")
+        else:
+            title += (
+                "\nMôn dự kiến theo khung mô phỏng:"
+                if phase == "Chưa học tới"
+                else "\nChưa có bảng điểm chi tiết. Môn theo khung mô phỏng:"
+            )
+            rows = [
+                f"- {c['name']} ({c['code']})"
+                + (f" (tự chọn {c['electiveGroup']})" if c["electiveGroup"] else "")
+                for c in t["courses"]
+            ]
+            rows.extend(f"- {name} (điều kiện)" for name in t["conditions"])
+        lines.append("\n".join([title, *rows]))
+    return (
+        "CURRENT_TERM" if asks_position else "GRADES" if shown else "CURRICULUM",
+        "\n\n".join(lines),
+        "grades" if shown else "curriculum",
+    )
+
+
 def resolve(query, history, student):
     if not student:
         return None
-    q = normal(query)
+    q = normal(
+        re.sub(
+            r"\b(kỳ|kì|ky|ki)\s+(?:thứ|thu)\s+([1-8])\b", r"ky \2", query, flags=re.I
+        )
+    )
+    q = re.sub(
+        r"\bky (ba|bon|tu|nam|sau)\b",
+        lambda m: (
+            "hk" + {"ba": "3", "bon": "4", "tu": "4", "nam": "5", "sau": "6"}[m[1]]
+            if m[1] != "sau" or "sáu" in query.lower()
+            else m[0]
+        ),
+        q,
+    )
+    sequence = sequence_query(q, student)
+    if sequence:
+        return sequence
     prev = next(
         (normal(t["text"]) for t in reversed(history) if t["role"] == "user"), ""
     )
@@ -226,7 +352,16 @@ def resolve(query, history, student):
         label = next((k for k in records if k != label), "kỳ trước")
     elif re.search("ky sau|ky toi", q):
         label = data["upcoming"]
-    if label not in records:
+    if (
+        label == data["upcoming"]
+        and data["currentPosition"]
+        and data["currentPosition"] < 8
+        and "hè" not in label
+    ):
+        return sequence_query(f"hk{data['currentPosition'] + 1}", student)
+    if label not in records or academic.term_number(label) > academic.term_number(
+        data["current"]
+    ):
         return (
             "GRADES",
             f"Chưa có bảng điểm {label} để xác nhận môn đã học và tín chỉ đã đạt.",

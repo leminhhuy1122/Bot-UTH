@@ -11,6 +11,8 @@ export interface CurriculumCourse {
 }
 
 export interface CurriculumSemester {
+  phase?: 'Đã qua' | 'Đang học' | 'Chưa học tới';
+  transcriptName?: string;
   conditions?: string[];
   semesterNumber: number;
   name: string;

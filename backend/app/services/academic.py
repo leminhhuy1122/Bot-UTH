@@ -143,6 +143,39 @@ STANDARD_RATE = 515000
 CLC_RATE = 1120000
 
 
+def term_number(label):
+    """Chronological index of a regular semester, with summer after HK2."""
+    match = re.search(r"(?:hk|hoc ky)\s*(1|2|he)\D*(20\d\d)", clean(label))
+    if not match:
+        return None
+    return 2 * int(match[2]) + {"1": 0, "2": 1, "he": 1.5}[match[1]]
+
+
+def annotate_terms(terms, transcripts, current):
+    # Match the demo frame to recorded courses, not elapsed years since admission.
+    slots = {c["code"]: t["semesterNumber"] for t in terms for c in t["courses"]}
+    now = term_number(current)
+    anchors = []
+    for record in transcripts:
+        stamp = term_number(record["name"])
+        positions = {slots[c["code"]] for c in record["courses"] if c["code"] in slots}
+        if len(positions) != 1 or stamp is None or stamp % 1:
+            continue
+        position = positions.pop()
+        anchors.append((stamp, position))
+        terms[position - 1]["transcriptName"] = record["name"]
+    if not anchors:
+        return None
+    stamp, position = max(anchors)
+    active = position + now - stamp
+    for term in terms:
+        n = term["semesterNumber"]
+        term["phase"] = (
+            "Đang học" if n == active else "Đã qua" if n < active else "Chưa học tới"
+        )
+    return active if active in range(1, len(terms) + 1) else None
+
+
 def snapshot(s, day=None, catalog=None):
     from backend.app.services.dialogue import now_vn
 
@@ -163,7 +196,13 @@ def snapshot(s, day=None, catalog=None):
     )
     total = int(s.get("requiredCredits") or 145)
     records = {}
-    for term in reversed(s.get("semestersGrades") or []):
+    transcripts = [
+        t
+        for t in s.get("semestersGrades") or []
+        if (stamp := term_number(t.get("name", ""))) is not None
+        and stamp <= term_number(current)
+    ]
+    for term in reversed(transcripts):
         for c in term.get("courses", []):
             if c.get("code") and c.get("name"):
                 records[c["code"]] = c
@@ -377,6 +416,7 @@ def snapshot(s, day=None, catalog=None):
         "dates": dates,
         "window": window,
         "price": price,
+        "currentPosition": annotate_terms(terms, transcripts, current),
         "terms": terms,
         "offers": offers,
         "summary": {

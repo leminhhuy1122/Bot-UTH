@@ -226,7 +226,7 @@ function AcademicView({onBackToDashboard,data}: CurriculumViewProps & {data:Acad
                       <td className="py-2.5 px-3 sm:px-4 border-r border-slate-200">
                         <div className="flex items-center justify-center relative">
                           <span className="font-bold text-[#c8102e] text-center tracking-tight text-[13px] sm:text-sm">
-                            {semester.name}
+                            {semester.name} · {semester.phase}
                             {!!semester.conditions?.length && <small className="block text-slate-600 font-normal">Điều kiện riêng · {semester.conditions.join(", ")} (ngoài tổng TC)</small>}
                           </span>
                           <span className="absolute right-0 text-slate-400 group-hover:text-[#c8102e] transition-colors p-1">
@@ -321,7 +321,7 @@ function AcademicView({onBackToDashboard,data}: CurriculumViewProps & {data:Acad
 
                             {/* Đạt */}
                             <td className="py-2 sm:py-2.5 px-2 sm:px-3 text-center">
-                              {course.isPassed ? (
+                              {semester.phase === "Chưa học tới" ? "—" : course.isPassed ? (
                                 <span className="inline-flex items-center justify-center text-emerald-600 font-bold text-xs" title="Đã đạt">
                                   <Check className="w-4 h-4 stroke-[3]" />
                                 </span>

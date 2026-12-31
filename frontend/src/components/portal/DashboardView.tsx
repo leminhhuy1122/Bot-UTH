@@ -26,7 +26,6 @@ import {
   initialStudentProfile,
   monthScheduleEvents,
   serviceItems,
-  semestersData
 } from '../../data/mockData';
 import { initialMockNotifications } from '../../data/mockNotifications';
 import { ServiceItem, ScheduleEvent, SemesterData, StudentProfile, AppNotification } from '../../types/uth';
@@ -70,7 +69,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [semesters, setSemesters] = useState<SemesterData[]>(() =>
     session.student?.semestersGrades && session.student.semestersGrades.length > 0
       ? (session.student.semestersGrades as SemesterData[])
-      : semestersData
+      : []
   );
   const [isCardModalOpen, setIsCardModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
