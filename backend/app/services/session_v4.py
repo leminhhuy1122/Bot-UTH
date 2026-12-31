@@ -371,6 +371,11 @@ async def respond(query, history, role, student, token, *, first_pass=None):
             "UTH V4" + (" / " + model if model else ""),
         ), memory
 
+    from .scholarships import answer as scholarship_answer
+    award = scholarship_answer(q, history, student)
+    if award:
+        return reply("SCHOLARSHIP", award)
+
     from .major_advice import advise
     advice = advise(q, history, student)
     if advice:

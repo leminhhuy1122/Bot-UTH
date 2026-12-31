@@ -1112,6 +1112,12 @@ def _context(q, history):
 
 
 def _scholarship(student):
+    from .scholarships import statement
+    summary = statement(student)
+    if summary:
+        if student.get("discountAmount") and student.get("paidAmount") is not None:
+            summary += f"\nHọc phí đã đóng **{student['paidAmount']:,.0f} VNĐ**."
+        return Answer("SCHOLARSHIP", summary)
     note = student.get("scholarshipNote")
     discount = student.get("discountAmount")
     if not note and not discount:

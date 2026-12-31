@@ -136,6 +136,9 @@ def allowed(text, history):
     q = fold(text)
     if prohibited(text):
         return False
+    from .scholarships import followup
+    if followup(q, history):
+        return True
     from .faculty_directory import selection
     from .major_advice import TOPIC, mentioned
     if selection(q) or TOPIC.search(q) or re.search(r"\b(?:biet|tim|tra cuu) co \w+ \w+", q):
