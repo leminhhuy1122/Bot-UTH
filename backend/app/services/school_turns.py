@@ -245,7 +245,7 @@ def resolve(query, history, role, student, kb):
     from .academic_followups import resolve_academic
 
     if role == "parent" and "cong phu huynh" in q and "bang diem" in q and "hoc phi" in q and re.search("bam|chon|muc nao", q):
-        return d.Answer("NAVIGATION", "Trên **Cổng phụ huynh**, chọn **Tra cứu kết quả học tập → Bảng Điểm Chi Tiết** rồi chọn học kỳ. Xem học phí tại **Học Phí & Hướng Dẫn Thanh Toán**.")
+        return d.Answer("NAVIGATION", "Trên **Cổng phụ huynh**, chọn **Tra cứu kết quả học tập → Bảng Điểm Chi Tiết** rồi chọn học kỳ. Xem học phí tại **Học Phí & Hướng Dẫn Thanh Toán**." + ("\nSố điện thoại Phòng Công tác Sinh viên là (028) 3512 0783." if re.search("ctsv|cong tac sinh vien",q) and re.search("sdt|dien thoai|so may",q) else ""))
     if "tuyen sinh" in q and "co so chinh" in q and re.search("website|trang web|dia chi", q):
         return d.Answer("CONTACT", "Cổng tuyển sinh UTH: https://tuyensinh.ut.edu.vn. Cơ sở chính tại số 2 Võ Oanh, Bình Thạnh, TP.HCM.")
     if student:

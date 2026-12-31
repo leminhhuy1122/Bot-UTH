@@ -371,6 +371,37 @@ async def respond(query, history, role, student, token, *, first_pass=None):
             "UTH V4" + (" / " + model if model else ""),
         ), memory
 
+    if (
+        student
+        and student.get("debtAmount") is not None
+        and "hoc phi" in q
+        and "phi khac" in q
+        and re.search("bai tap|rot mon|mon rot", q)
+        and not re.search("trieu|gia han|ngan sach|hoc bong|gpa|cpa|lich hoc", q)
+    ):
+        lines = [
+            f"Học phí còn nợ **{student['debtAmount']:,.0f} VNĐ**."
+            if student["debtAmount"]
+            else "Đã đóng đủ học phí."
+        ]
+        fee_rows = student.get("otherFees")
+        if fee_rows and all(x.get("debtAmount") is not None for x in fee_rows):
+            pending = [x for x in fee_rows if x["debtAmount"] > 0]
+            lines.append(
+                d._other_fees(student, role == "parent").text
+                if pending
+                else f"Đã đóng đủ {len(fee_rows)}/{len(fee_rows)} khoản phí khác."
+            )
+        else:
+            lines.append("Chưa đủ dữ liệu về phí khác.")
+        if "bai tap" in q:
+            work = d.coursework("bai tap chua nop", "", "", student, role == "parent")
+            if work:
+                lines.append(work.text)
+        if re.search("rot mon|mon rot", q):
+            lines.append(d._failed_courses(student, current=True).text)
+        return reply("TUITION", "\n".join(lines), "payment")
+
     from .response_style import short_policy
     policy = short_policy(q, history, role, student)
     if policy:
@@ -386,13 +417,37 @@ async def respond(query, history, role, student, token, *, first_pass=None):
     if award:
         return reply("SCHOLARSHIP", award)
 
-    from .major_advice import advise
+    from .faculty_directory import PRIVATE, lookup
+    from .major_advice import TOPIC, advise
+
+    # Keep independent questions together, without applying a staff filter to an internship.
+    clauses = re.split(
+        r"\s*(?:;|,\s*|\bvà\b)\s*(?=(?:còn )?(?:thầy (?!dạy)|cô (?!dạy)|học k[ỳì] doanh nghiệp|hkdn))",
+        query,
+        flags=re.IGNORECASE,
+    )
+    if len(clauses) > 1 and not PRIVATE.search(q):
+        items = [
+            advise(fold(c), history, student)
+            if TOPIC.search(fold(c))
+            else lookup(c, history, role, student)
+            for c in clauses
+        ]
+        if all(items) and any(i[0] == "FACULTY" for i in items):
+            return reply("FACULTY", "\n\n".join(dict.fromkeys(i[1] for i in items)))
+    lecturer = lookup(query, history, role, student)
+    if lecturer and (not TOPIC.search(q) or PRIVATE.search(q)):
+        return reply(*lecturer)
     advice = advise(q, history, student)
     if advice:
+        if "gui xe" in q and re.search("ky tuc xa|ktx", q):
+            return reply(
+                advice[0],
+                "Chưa có xác nhận về gửi xe qua đêm. Hãy hỏi ban quản lý ký túc xá trước khi mang xe tới.\n\n"
+                + advice[1],
+                advice[2],
+            )
         return reply(*advice)
-
-    from .faculty_directory import lookup
-    lecturer = lookup(query, history, role, student)
     if lecturer:
         return reply(*lecturer)
 
@@ -571,7 +626,7 @@ async def respond(query, history, role, student, token, *, first_pass=None):
     ):
         return reply(
             "POLICY",
-            "Môn bắt buộc bị F cần học lại. Với môn đã đạt điểm D, D+ hoặc C, kiểm tra quy chế khóa để đăng ký cải thiện. Học cải thiện môn đã đạt không cộng tín chỉ tích lũy lần hai. Môn từng bị F chỉ được tính tín chỉ khi học lại đạt.",
+            "Môn bắt buộc bị F cần học lại. Với môn đã đạt điểm D, D+ hoặc C, kiểm tra quy chế khóa để đăng ký cải thiện. Học cải thiện môn đã đạt không cộng tín chỉ tích lũy lần hai. Môn từng bị F chỉ được tính tín chỉ khi học lại đạt." + ("\nChưa có căn cứ xác nhận miễn 100% học phí toàn khóa chỉ vì có IELTS." if "ielts" in q and "mien" in q and "hoc phi" in q else ""),
         )
     if not re.search(
         r"tin chi|trieu|rang buoc|ngan sach|dang ky|da chot|nhac lai|khoan do|vua noi|truoc khi doi|tranh |lich ky|xep lich|uu tien|doi y|ke hoach|du tru|con nho|hoc phi|trong phien|cong no|du kien|doi sang|thay doi|toi da|tinh lai|ban thu|con luu|dang chot|\btc\b",
@@ -636,7 +691,7 @@ async def respond(query, history, role, student, token, *, first_pass=None):
     wants_latest = re.search("moi nhat|hien tai|dang chot", recall_query)
     wants_first = re.search("luc moi bat dau|ban dau|truoc khi doi", recall_query)
     if (has and (wants_latest or wants_first)
-            and re.search("tri nho|nhac lai|con nho|hoi tuong", recall_query)
+            and (wants_latest and wants_first or re.search("tri nho|nhac lai|con nho|hoi tuong", recall_query))
             and not (formal or compare or duration or CREDITS.search(recall_query))
             and amount(query) is None):
         parts = []
@@ -689,7 +744,7 @@ async def respond(query, history, role, student, token, *, first_pass=None):
         return reply(
             "UPCOMING",
             "Chưa có xác nhận đăng ký chính thức trong dữ liệu hiện có. "
-            + ac._forecast(data),
+            + (ac.frame_text(data,q,[]) if "tien quyet" in q and ac._asks_forecast(q) else ac._forecast(data)),
             "course-registration",
             model,
         )
@@ -698,6 +753,8 @@ async def respond(query, history, role, student, token, *, first_pass=None):
         for key, label in [("debtAmount", "Còn nợ"), ("paidAmount", "Đã đóng")]:
             if student.get(key) is not None:
                 text += f" {label} theo hồ sơ: **{student[key]:,.0f} VNĐ**."
+        if has and re.search("nhac lai|con nho|ke hoach moi nhat",q):
+            text = "Kế hoạch mới nhất: "+summary(session.current,offers)+".\n"+text
         if "phi khac" in q:
             text += "\n" + d._other_fees(student, role == "parent").text
         if formal:
@@ -778,7 +835,7 @@ async def respond(query, history, role, student, token, *, first_pass=None):
     if role == "parent":
         heading = "Kế hoạch của gia đình"
     if hypothetical:
-        heading = "Tạm tính, vẫn giữ kế hoạch đã chốt"
+        heading = "Chỉ tạm tính phương án sau, không thay đổi kế hoạch đã chốt"
     head = heading + ": " + summary(s, offers) + ".\n\n"
     if data and s.rate and s.rate != data["price"]:
         head += f"Đây là giả định theo đơn giá {s.rate:,} đ/TC. Hệ trong hồ sơ có đơn giá {data['price']:,} đ/TC.\n"

@@ -57,6 +57,13 @@ def present(text, query, role, student=None):
         text = text.replace(" (từ API `/campus/locations`)", "")
         if text.startswith("Theo UTH Demo, **") and text.count("**") > 2:
             text = text.replace("Theo UTH Demo, ", "UTH Demo · ", 1)
+    if (
+        "danh mục mô phỏng" in text
+        and "don gia" in q
+        and "dai tra" in q
+        and "515" not in text
+    ):
+        text += "\nHệ đại trà trong bản mô phỏng tính 515,000 đ/tín chỉ."
     if role == "student" and student and student.get("name"):
         name = re.escape(student["name"])
         text = re.sub(
@@ -72,10 +79,14 @@ def present(text, query, role, student=None):
     if re.search(r"\b(?:du|duoc) (?:khong|ko|k)\b|du dong", q) and re.match(
         r"^Với [\d,.]+ VNĐ, nếu chỉ tính học phí", text
     ):
-        if "dư" in text:
+        if "thiếu" in text:
+            text = (
+                "Chưa đủ cho tất cả các khoản. " + text
+                if "dư" in text or "vừa đủ" in text
+                else "Chưa đủ. " + text
+            )
+        elif "dư" in text or "vừa đủ" in text:
             text = "Đủ. " + text
-        elif "thiếu" in text:
-            text = "Chưa đủ. " + text
     return text
 
 
@@ -198,6 +209,20 @@ def short_policy(q, history, role, student):
                 ),
                 "full-schedule",
             )
+    score = re.search(r"\btoeic (\d{3})\b", q)
+    if (
+        score
+        and "mien tieng anh" in q
+        and "xet tot nghiep" in q
+        and "hang thang" in q
+        and "het han" not in q
+    ):
+        lead = "Đủ ngưỡng" if int(score[1]) >= 600 else "Chưa đủ ngưỡng"
+        return (
+            "POLICY",
+            f"{lead} điểm để nộp xét miễn theo UTH Demo (TOEIC từ 600). Chứng chỉ cần còn hiệu lực trong vòng 2 năm. Mang bản chính đến IEC, phòng D104 để đối chiếu.\nTrường xét tốt nghiệp hằng tháng trong lịch mô phỏng.",
+            None,
+        )
     if not re.search(r"(?:khong|ko| k)(?: vay| a| nhi)?$", q) or re.search(
         r"\b(?:va|hay|kem|dong thoi|nhung|chi tiet|neu|ngoai ra)\b", q
     ):

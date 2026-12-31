@@ -144,7 +144,7 @@ def allowed(text, history):
         return True
     from .faculty_directory import selection
     from .major_advice import TOPIC, mentioned
-    if selection(q) or TOPIC.search(q) or re.search(r"\b(?:biet|tim|tra cuu) co \w+ \w+", q):
+    if selection(q) or "ai phu trach day mon" in q or TOPIC.search(q) or re.search(r"\b(?:biet|tim|tra cuu) co \w+ \w+", q):
         return True
     if history and any(TOPIC.search(fold(t["text"])) for t in history[-10:] if t["role"]=="user"):
         if mentioned(q) or re.search(r"nganh (?:minh|em|toi|do|nay|cua)|vi tri nao", q):

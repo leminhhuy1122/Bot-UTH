@@ -45,7 +45,7 @@ CONTACT = re.compile(
 )
 REF = re.compile(r"\b(?:thay|co|giang vien|gv|nguoi) (?:nay|do|ay|vua roi|vua nhac)\b")
 TEACHER = re.compile(
-    r"\b(?:thay(?! doi| vi| the)|co giao|giang vien|gv|thay co|ai day|ai giang day|ai phu trach mon|ai dung lop|nguoi day|giao vien)\b"
+    r"\b(?:thay(?! doi| vi| the)|co giao|giang vien|gv|thay co|ai day|ai giang day|ai phu trach (?:day )?mon|ai dung lop|nguoi day|giao vien)\b"
 )
 
 
@@ -125,7 +125,7 @@ def course_match(q):
     scored = []
     for r in directory():
         for code, title in r["courses"].items():
-            name = fold(title)
+            name = re.sub(r"\bcsdl\b", "co so du lieu", fold(title))
             if contains(q, code.lower()):
                 return [r]
             parts = name.split()
@@ -140,6 +140,36 @@ def course_match(q):
 def lookup(query, history, role, student):
     q = fold(re.sub(r"\bthấy\b", "nhận ra", query, flags=re.IGNORECASE))
     named = selection(q)
+    code = re.search(r"\bgv\d{4}\b", q)
+    if code:
+        named = [r for r in named if r["code"].lower() == code[0]]
+    roster = (
+        student
+        and re.search("thay co nao|nhung giang vien|giang vien nao|ai day", q)
+        and re.search("ky nay|ki nay|hien tai|thoi khoa bieu|tren lop", q)
+        and "mon " not in q.replace("cac mon ", "")
+        and not named
+    )
+    if (
+        roster
+        and not PRIVATE.search(q)
+        and not re.search(
+            "thu may|phong nao|may gio|lich thi|bai tap|hom nay|ngay mai|hoc phi", q
+        )
+    ):
+        pairs = list(
+            dict.fromkeys(
+                f"{t.get('courseName') or t['course']} · {t['lecturer']}"
+                for t in student.get("schedule", [])
+                if (t.get("courseName") or t.get("course")) and t.get("lecturer")
+            )
+        )
+        if pairs:
+            return (
+                "FACULTY",
+                "Theo thời khóa biểu hiện có:\n" + "\n".join("- " + x for x in pairs),
+                None,
+            )
     ref = REF.search(q)
     contact = CONTACT.search(q)
     private = PRIVATE.search(q)
@@ -261,7 +291,7 @@ def lookup(query, history, role, student):
         or own
         or past
         or re.search(
-            r"(?:tim|biet|tra) (?:thay|co)|^thay |danh ba|danh sach|tra cuu|thong tin|ai day|day mon|giang vien (?:khoa|mon)|\bgv\d{4}\b",
+            r"(?:tim|biet|tra) (?:thay|co)|^thay |danh ba|danh sach|tra cuu|thong tin|ai day|ai phu trach|day mon|giang vien (?:khoa|mon)|\bgv\d{4}\b",
             q,
         )
     ):
@@ -294,8 +324,11 @@ def lookup(query, history, role, student):
             for title, code, subject in mine
         )
 
-    course = course_match(q) if teacher and not named and not ref else []
-    if student and not named and teacher:
+    subject_query = teacher and re.search(
+        r"ai day|day mon|mon |phu trach|giang day|dung lop|thay nao day|co nao day", q
+    )
+    course = course_match(q) if subject_query and not named and not ref else []
+    if student and not named and subject_query and not ref:
         local = [
             r
             for r in directory()
@@ -309,7 +342,12 @@ def lookup(query, history, role, student):
                 for code, c in r["courses"].items()
             )
         ]
-        if local and not scoped and not departments:
+        if (
+            local
+            and (not course or len(local) == 1 and (local[0] in course or "csdl" in q))
+            and not scoped
+            and not departments
+        ):
             course = local
     rows = named or course
     if (
@@ -332,7 +370,10 @@ def lookup(query, history, role, student):
     if (
         not rows
         and (paging or scoped or departments or own or "danh sach giang vien" in q)
-        and not re.search(r"biet (?:thay|co)|ai day|day mon", q)
+        and not re.search(
+            r"(?:biet|thong tin|tim|tra cuu) (?:thay|co)|ai day|day mon", q
+        )
+        and not code
     ):
         rows = list(directory())
     if departments:
@@ -341,7 +382,7 @@ def lookup(query, history, role, student):
         rows = [r for r in rows if r["faculty"] == scoped]
     if personal:
         own = False
-    if own and "khoa" in q and student and not scoped:
+    if own and "khoa " in q and "thoi khoa bieu" not in q and student and not scoped:
         rows = [r for r in rows if r["faculty"] == student.get("faculty")]
         own = False
     if (
@@ -405,7 +446,21 @@ def lookup(query, history, role, student):
         )
     r = rows[0]
     label = f"{r['code']} · {MARKER}"
-    if not re.search(r"(?:va|kem|chi tiet|ca hai)", q):
+    if (
+        ref
+        and "email" in q
+        and re.search("gio tiep|lich tiep", q)
+        and not re.search("khoa|day mon|bo mon", q)
+    ):
+        return (
+            "FACULTY",
+            f"{r['title']} tiếp sinh viên vào {r['hours']}. Email công tác mẫu là {r['mail']}.\n{label}",
+            None,
+        )
+    if not re.search(
+        r"\b(?:va|kem|chi tiet|ca hai|day mon|mon gi|khoa|gio tiep.*email|email.*gio tiep)\b",
+        q,
+    ):
         if (
             student
             and re.search(r"day (?:lop |cho )?(?:con|chau|minh|em|toi)", q)
